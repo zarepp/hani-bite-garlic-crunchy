@@ -26,7 +26,7 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 6. The cart can be closed using its close control, by clicking the overlay, or with Escape.
 7. The server validates items and calculates prices independently of the browser, records the order and its related items atomically, then creates a Billplz bill and redirects to its hosted page.
 8. A payment is marked successful only after a validated Billplz callback matches the stored bill, collection, and amount. Repeated callbacks do not downgrade a successful payment. A signed unsuccessful callback marks the order failed only when its transaction status is `failed`; other unpaid callbacks leave the status unchanged.
-9. After returning from Billplz, the cart is restored from session storage while the app checks the stored payment status. Unconfirmed payments must not be presented as successful or retried automatically. A confirmed success clears the cart; a confirmed failure leaves the cart available for retry.
+9. After returning from Billplz, the cart is restored from session storage while the app checks the stored payment status. Unconfirmed payments must not be presented as successful or retried automatically. A confirmed success clears the cart and displays a five-character short reference, the full order ID on request, and a way to continue shopping; a confirmed failure leaves the cart available for retry. The short reference is not guaranteed unique.
 10. Payment status is stored on `orders.payment_status`, not on `order_items`. The status endpoint returns the stored status for a valid order ID.
 
 ## Out of scope

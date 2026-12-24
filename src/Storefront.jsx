@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { ArrowRight, LogIn, Minus, Plus, ShoppingBag, X } from 'lucide-react';
+import { ArrowRight, Check, LogIn, Minus, PackageCheck, Plus, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { getFirebaseAuth, isFirebaseConfigured } from './firebase-auth';
 import { deliveryFeeCents, products } from '../lib/catalog';
 import oriImage from './assets/images/cheese.png';
@@ -103,6 +103,7 @@ export default function Storefront() {
   const [checkoutError, setCheckoutError] = useState('');
   const [isOrderBusy, setIsOrderBusy] = useState(false);
   const [pendingOrderId, setPendingOrderId] = useState(null);
+  const [completedOrderId, setCompletedOrderId] = useState(null);
   const [paymentNotice, setPaymentNotice] = useState('');
   const authRef = useRef(null);
   const orderBusyRef = useRef(false);
@@ -184,7 +185,8 @@ export default function Storefront() {
           setPendingOrderId(null);
           if (data.status === 'succeeded') {
             setQuantities({});
-            setPaymentNotice(`Bayaran berjaya. Rujukan pesanan: ${pendingOrderId}`);
+            setPaymentNotice('');
+            setCompletedOrderId(pendingOrderId);
           } else {
             setPaymentNotice('Bayaran tidak berjaya. Troli anda tersedia untuk dicuba semula.');
           }
@@ -334,6 +336,7 @@ export default function Storefront() {
   function addToCart(id) {
     if (!pendingOrderId && !isOrderBusy) {
       setPaymentNotice('');
+      setCompletedOrderId(null);
       updateQuantity(id, 1);
     }
     setIsCartOpen(true);
@@ -488,10 +491,10 @@ export default function Storefront() {
             <header className="cart-heading">
               <div>
                 <p className="cart-eyebrow">HANI BITE</p>
-                <h2 id="panel-title">{isLoginOpen ? 'Log masuk' : 'Troli anda'}</h2>
+                <h2 id="panel-title">{isLoginOpen ? 'Log masuk' : completedOrderId ? 'Pesanan anda' : 'Troli anda'}</h2>
               </div>
               <div className="cart-heading-actions">
-                {!isLoginOpen && (
+                {!isLoginOpen && !completedOrderId && (
                   <button className="drawer-login" type="button" onClick={() => openLogin(true)}>
                     <LogIn size={15} aria-hidden="true" />
                     <span>{currentUser ? 'Akaun' : 'Log masuk'}</span>
@@ -565,6 +568,40 @@ export default function Storefront() {
                   </button>
                 </section>
               )
+            ) : completedOrderId ? (
+              <section className="payment-success">
+                <div className="payment-success-art" aria-hidden="true">
+                  <Sparkles className="payment-success-sparkle payment-success-sparkle-left" size={23} />
+                  <span className="payment-success-check"><Check size={38} strokeWidth={2.8} /></span>
+                  <Sparkles className="payment-success-sparkle payment-success-sparkle-right" size={19} />
+                </div>
+                <div className="payment-success-copy" role="status" aria-live="polite">
+                  <p className="payment-success-eyebrow">PEMBAYARAN DISAHKAN</p>
+                  <h3>Terima kasih!<br />Pesanan anda diterima.</h3>
+                  <p>Bayaran anda berjaya. Tak sabar nak berkongsi kerangupan Hani Bite dengan anda!</p>
+                  <div className="payment-success-reference">
+                    <span>RUJUKAN RINGKAS</span>
+                    <strong>{completedOrderId.slice(0, 5).toUpperCase()}</strong>
+                  </div>
+                </div>
+                <details className="payment-success-reference-full">
+                  <summary>Lihat rujukan penuh</summary>
+                  <p>{completedOrderId}</p>
+                </details>
+                <div className="payment-success-next">
+                  <span className="payment-success-next-icon"><PackageCheck size={21} aria-hidden="true" /></span>
+                  <div>
+                    <strong>Apa yang seterusnya?</strong>
+                    <p>Pasukan kami akan memproses pesanan anda. Simpan rujukan penuh jika anda perlu menghubungi kami.</p>
+                  </div>
+                </div>
+                <button className="checkout-button payment-success-button" type="button" onClick={() => {
+                  setCompletedOrderId(null);
+                  setIsCartOpen(false);
+                }}>
+                  Teruskan membeli-belah <ArrowRight size={17} aria-hidden="true" />
+                </button>
+              </section>
             ) : itemCount === 0 ? (
               <section className="empty-cart">
                 <ShoppingBag size={34} aria-hidden="true" />
