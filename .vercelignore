@@ -1,0 +1,9 @@
+.env
+.env.*
+.secret.local
+functions/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+.wwebjs_auth/
+.wwebjs_cache/

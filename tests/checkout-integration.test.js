@@ -1,0 +1,286 @@
+import { readFile } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+import { createServer } from 'pglite-server';
+import nodemailer from 'nodemailer';
+import * as checkout from '../app/api/checkout/route.js';
+import * as callback from '../app/api/billplz/callback/route.js';
+import * as orderStatus from '../app/api/orders/[id]/route.js';
+import { getDatabase } from '../lib/db.js';
+import { dispatchEmailJobs, getEmailConfig } from '../lib/email.js';
+import * as emailCron from '../app/api/cron/email/route.js';
+
+test('notifies only the operator after a validated successful payment', async () => {
+  const database = new PGlite();
+  await database.waitReady;
+  await database.exec(await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8'));
+  assert.equal((await database.query("SELECT to_regclass('public.whatsapp_jobs') AS relation")).rows[0].relation, null);
+  const server = createServer(database);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const databaseUrl = `postgres://postgres@127.0.0.1:${server.address().port}/postgres`;
+  const origin = 'https://shop.example.invalid';
+  const oldEnv = { ...process.env };
+  const oldFetch = globalThis.fetch;
+  const oldCreateTransport = nodemailer.createTransport;
+  const from = 'shop@example.invalid';
+  const operator = 'operator@example.invalid';
+  const sent = [];
+  const transport = {
+    sendMail: async (message) => { sent.push(message); return { accepted: [message.to] }; },
+    close: () => {},
+  };
+  nodemailer.createTransport = () => transport;
+  Object.assign(process.env, {
+    DATABASE_URL: databaseUrl,
+    BILLPLZ_SECRET_KEY: 'local-test-key',
+    BILLPLZ_X_SIGNATURE_KEY: 'local-test-signature',
+    BILLPLZ_COLLECTION_ID: 'local-test-collection',
+    BILLPLZ_PUBLIC_BASE_URL: origin,
+    BILLPLZ_API_BASE_URL: 'https://www.billplz-sandbox.com/api/v3',
+    SMTP_HOST: 'mail.example.invalid',
+    SMTP_PORT: '587',
+    SMTP_USER: 'test',
+    SMTP_PASSWORD: 'test',
+    SMTP_FROM: from,
+    OPERATOR_EMAIL: operator,
+  });
+  let submitted;
+  let billRequests = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, 'https://www.billplz-sandbox.com/api/v3/bills');
+    billRequests += 1;
+    submitted = new URLSearchParams(options.body);
+    return Response.json({ id: 'local-test-bill', url: 'https://www.billplz-sandbox.com/bills/local-test-bill' });
+  };
+  const request = (body) => new Request('https://localhost:3000/api/checkout', {
+    method: 'POST',
+    headers: { origin, host: new URL(origin).host, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const signedCallback = (fields) => {
+    const canonical = Object.entries(fields).map(([name, value]) => `${name}${value}`)
+      .sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0).join('|');
+    const digest = createHmac('sha256', process.env.BILLPLZ_X_SIGNATURE_KEY).update(canonical).digest('hex');
+    return new Request(`${origin}/api/billplz/callback`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ ...fields, x_signature: digest }),
+    });
+  };
+  try {
+    assert.equal((await checkout.GET(new Request('https://localhost:3000/api/checkout', {
+      headers: { host: new URL(origin).host },
+    }))).status, 200);
+    assert.equal((await checkout.POST(request({ items: [] }))).status, 400);
+    assert.equal((await checkout.POST(new Request(`${origin}/api/checkout`, {
+      method: 'POST', headers: { origin: 'https://other.example.invalid' }, body: '{}',
+    }))).status, 403);
+    const response = await checkout.POST(request({
+      customer: { name: 'Test Customer', email: 'customer@example.invalid', phone: '0123456789', address: '123 Test Street' },
+      items: [{ id: 'ori', quantity: 1, priceCents: 1 }],
+    }));
+    assert.equal(response.status, 200);
+    const created = await response.json();
+    assert.equal(submitted.get('amount'), '2000');
+    assert.equal(submitted.get('callback_url'), `${origin}/api/billplz/callback`);
+    const sql = getDatabase(databaseUrl);
+    assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs`)[0].count, 0);
+    const [item] = await sql`SELECT product_id, quantity, unit_price_cents FROM order_items WHERE order_id = ${created.orderId}`;
+    assert.deepEqual(item, { product_id: 'ori', quantity: 1, unit_price_cents: 1200 });
+    await sql`ALTER TABLE order_items ADD CONSTRAINT test_reject_cheese CHECK (product_id <> 'cheese')`;
+    const oldError = console.error;
+    console.error = () => {};
+    try {
+      const failed = await checkout.POST(request({
+        customer: { name: 'Test', email: 'test@example.invalid', phone: '0123456789', address: '123 Test Street' },
+        items: [{ id: 'cheese', quantity: 1 }],
+      }));
+      assert.equal(failed.status, 503);
+    } finally {
+      console.error = oldError;
+    }
+    assert.equal((await sql`SELECT count(*)::int AS count FROM orders`)[0].count, 1);
+    assert.equal(billRequests, 1);
+    const params = Promise.resolve({ id: created.orderId });
+    assert.equal((await (await orderStatus.GET(null, { params })).json()).status, 'pending');
+
+    const fields = { id: 'local-test-bill', collection_id: 'local-test-collection', amount: '2000', paid_amount: '2000', paid: 'true' };
+    const badSignature = new Request(`${origin}/api/billplz/callback`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ ...fields, x_signature: 'invalid' }),
+    });
+    assert.equal((await callback.POST(badSignature)).status, 400);
+    assert.equal((await callback.POST(signedCallback({ ...fields, amount: '2001', paid_amount: '2001' }))).status, 404);
+    assert.equal((await callback.POST(signedCallback({ ...fields, paid: 'false', paid_amount: '0', transaction_status: 'failed' }))).status, 200);
+    assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs`)[0].count, 0);
+    assert.equal(sent.length, 0);
+
+    await sql`ALTER TABLE email_jobs ADD CONSTRAINT test_reject_operator CHECK (kind <> 'operator_paid_order')`;
+    console.error = () => {};
+    try {
+      assert.equal((await callback.POST(signedCallback(fields))).status, 503);
+    } finally {
+      console.error = oldError;
+    }
+    assert.equal((await (await orderStatus.GET(null, { params })).json()).status, 'failed');
+    await sql`ALTER TABLE email_jobs DROP CONSTRAINT test_reject_operator`;
+    const otherOrderId = '00000000-0000-4000-8000-000000000001';
+    await sql`INSERT INTO orders (id, customer_name, customer_email, customer_phone, delivery_address, items,
+      subtotal_cents, delivery_fee_cents, total_cents, payment_status, billplz_bill_id, billplz_collection_id)
+      SELECT ${otherOrderId}::uuid, customer_name, customer_email, customer_phone, delivery_address, items,
+        subtotal_cents, delivery_fee_cents, total_cents, 'succeeded', 'other-test-bill', billplz_collection_id
+      FROM orders WHERE id = ${created.orderId}`;
+    await sql`INSERT INTO email_jobs (order_id, kind) VALUES (${otherOrderId}, 'operator_paid_order')`;
+    assert.equal((await callback.POST(signedCallback(fields))).status, 200);
+    assert.equal((await callback.POST(signedCallback(fields))).status, 200);
+    assert.equal((await callback.POST(signedCallback({ ...fields, paid: 'false', paid_amount: '0', transaction_status: 'failed' }))).status, 200);
+    assert.equal((await (await orderStatus.GET(null, { params })).json()).status, 'succeeded');
+    assert.deepEqual([...await sql`SELECT kind, status FROM email_jobs WHERE order_id = ${created.orderId}`],
+      [{ kind: 'operator_paid_order', status: 'sent' }]);
+    assert.equal(sent.length, 1);
+    assert.equal((await sql`SELECT status FROM email_jobs WHERE order_id = ${otherOrderId}`)[0].status, 'pending');
+    await sql`DELETE FROM orders WHERE id = ${otherOrderId}`;
+    await assert.rejects(sql`INSERT INTO email_jobs (order_id, kind) VALUES (${created.orderId}, 'order_confirmation')`);
+    await sql`INSERT INTO email_jobs (order_id, kind, status) VALUES
+      (${created.orderId}, 'order_confirmation', 'cancelled'), (${created.orderId}, 'payment_confirmation', 'uncertain')`;
+    assert.deepEqual(await dispatchEmailJobs(sql, transport, from, operator),
+      { sent: 0, pending: 0, failed: 0, uncertain: 0 });
+    assert.equal(sent[0].to, operator);
+    assert.match(sent[0].text, /Payment confirmed/);
+    assert.match(sent[0].text, /Test Customer/);
+    assert.match(sent[0].text, /customer@example\.invalid/);
+    assert.match(sent[0].text, /0123456789/);
+    assert.match(sent[0].text, /123 Test Street/);
+    assert.match(sent[0].text, /Ori x 1: RM 12\.00/);
+    assert.match(sent[0].text, /RM 20\.00/);
+    assert.doesNotMatch(sent[0].text, /billplz-sandbox\.com/);
+    assert.equal((await dispatchEmailJobs(sql, transport, from, operator)).sent, 0);
+    assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs WHERE kind <> 'operator_paid_order'`)[0].count, 2);
+
+    await sql`UPDATE email_jobs SET status = 'pending', attempts = 0, next_attempt_at = now()
+      WHERE order_id = ${created.orderId} AND kind = 'operator_paid_order'`;
+    const temporary = { sendMail: async () => { throw Object.assign(new Error('private'), { responseCode: 450 }); } };
+    console.error = () => {};
+    try {
+      assert.equal((await dispatchEmailJobs(sql, temporary, from, operator)).pending, 1);
+      assert.equal((await sql`SELECT last_error FROM email_jobs WHERE kind = 'operator_paid_order'`)[0].last_error, 'smtp_temporary');
+      await sql`UPDATE email_jobs SET attempts = 4, next_attempt_at = now() WHERE kind = 'operator_paid_order'`;
+      assert.equal((await dispatchEmailJobs(sql, temporary, from, operator)).failed, 1);
+      assert.equal((await sql`SELECT last_error FROM email_jobs WHERE kind = 'operator_paid_order'`)[0].last_error, 'smtp_retry_exhausted');
+      await sql`UPDATE email_jobs SET status = 'pending', next_attempt_at = now() WHERE kind = 'operator_paid_order'`;
+      const permanent = { sendMail: async () => { throw Object.assign(new Error('private'), { responseCode: 550 }); } };
+      assert.equal((await dispatchEmailJobs(sql, permanent, from, operator)).failed, 1);
+      await sql`UPDATE email_jobs SET status = 'pending', next_attempt_at = now() WHERE kind = 'operator_paid_order'`;
+      const uncertain = { sendMail: async () => { throw new Error('timeout'); } };
+      assert.equal((await dispatchEmailJobs(sql, uncertain, from, operator)).uncertain, 1);
+      assert.equal((await dispatchEmailJobs(sql, transport, from, operator)).sent, 0);
+    } finally {
+      console.error = oldError;
+    }
+    await sql`UPDATE email_jobs SET status = 'sending', claimed_at = now() - interval '11 minutes' WHERE kind = 'operator_paid_order'`;
+    await dispatchEmailJobs(sql, transport, from, operator);
+    assert.equal((await sql`SELECT status FROM email_jobs WHERE kind = 'operator_paid_order'`)[0].status, 'uncertain');
+
+    await sql`UPDATE email_jobs SET status = 'pending', attempts = 0, next_attempt_at = now() WHERE kind = 'operator_paid_order'`;
+    let sendCount = 0;
+    const slowTransport = { sendMail: async (message) => {
+      sendCount += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { accepted: [message.to] };
+    } };
+    await Promise.all([
+      dispatchEmailJobs(sql, slowTransport, from, operator),
+      dispatchEmailJobs(sql, slowTransport, from, operator),
+    ]);
+    assert.equal(sendCount, 1);
+
+    await sql`DELETE FROM email_jobs WHERE kind = 'operator_paid_order'`;
+    assert.equal((await callback.POST(signedCallback(fields))).status, 200);
+    assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs WHERE kind = 'operator_paid_order'`)[0].count, 0);
+
+    await sql`INSERT INTO orders (id, customer_name, customer_email, customer_phone, delivery_address, items,
+      subtotal_cents, delivery_fee_cents, total_cents, payment_status, billplz_bill_id, billplz_collection_id)
+      SELECT ${otherOrderId}::uuid, customer_name, customer_email, customer_phone, delivery_address, items,
+        subtotal_cents, delivery_fee_cents, total_cents, 'pending', 'other-test-bill', billplz_collection_id
+      FROM orders WHERE id = ${created.orderId}`;
+    delete process.env.SMTP_HOST;
+    console.error = () => {};
+    try {
+      assert.equal((await callback.POST(signedCallback({ ...fields, id: 'other-test-bill' }))).status, 200);
+    } finally {
+      console.error = oldError;
+      process.env.SMTP_HOST = 'mail.example.invalid';
+    }
+    assert.equal((await sql`SELECT payment_status FROM orders WHERE id = ${otherOrderId}`)[0].payment_status, 'succeeded');
+    assert.equal((await sql`SELECT status FROM email_jobs WHERE order_id = ${otherOrderId}`)[0].status, 'pending');
+    assert.equal(sent.length, 1);
+    assert.equal((await callback.POST(signedCallback({ ...fields, id: 'other-test-bill' }))).status, 200);
+    assert.equal((await sql`SELECT status FROM email_jobs WHERE order_id = ${otherOrderId}`)[0].status, 'sent');
+    assert.equal(sent.length, 2);
+
+    const temporaryOrderId = '00000000-0000-4000-8000-000000000002';
+    await sql`INSERT INTO orders (id, customer_name, customer_email, customer_phone, delivery_address, items,
+      subtotal_cents, delivery_fee_cents, total_cents, payment_status, billplz_bill_id, billplz_collection_id)
+      SELECT ${temporaryOrderId}::uuid, customer_name, customer_email, customer_phone, delivery_address, items,
+        subtotal_cents, delivery_fee_cents, total_cents, 'pending', 'temporary-test-bill', billplz_collection_id
+      FROM orders WHERE id = ${created.orderId}`;
+    let attempts = 0;
+    nodemailer.createTransport = () => ({
+      sendMail: async () => { attempts += 1; throw Object.assign(new Error('private'), { responseCode: 450 }); },
+      close: () => {},
+    });
+    console.error = () => {};
+    try {
+      assert.equal((await callback.POST(signedCallback({ ...fields, id: 'temporary-test-bill' }))).status, 200);
+      assert.equal((await callback.POST(signedCallback({ ...fields, id: 'temporary-test-bill' }))).status, 200);
+    } finally {
+      console.error = oldError;
+    }
+    assert.equal((await sql`SELECT payment_status FROM orders WHERE id = ${temporaryOrderId}`)[0].payment_status, 'succeeded');
+    assert.deepEqual([...await sql`SELECT status, last_error FROM email_jobs WHERE order_id = ${temporaryOrderId}`],
+      [{ status: 'pending', last_error: 'smtp_temporary' }]);
+    assert.equal(attempts, 1);
+  } finally {
+    globalThis.fetch = oldFetch;
+    nodemailer.createTransport = oldCreateTransport;
+    for (const key of ['DATABASE_URL', 'BILLPLZ_SECRET_KEY', 'BILLPLZ_X_SIGNATURE_KEY', 'BILLPLZ_COLLECTION_ID', 'BILLPLZ_PUBLIC_BASE_URL', 'BILLPLZ_API_BASE_URL', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM', 'OPERATOR_EMAIL']) {
+      if (oldEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = oldEnv[key];
+    }
+    await getDatabase(databaseUrl).end();
+    await new Promise((resolve) => server.close(resolve));
+    await database.close();
+  }
+});
+
+test('requires a valid operator address and protects the manual dispatcher', async () => {
+  const settings = { SMTP_HOST: 'mail.example.invalid', SMTP_PORT: '587', SMTP_USER: 'test',
+    SMTP_PASSWORD: 'test', SMTP_FROM: 'shop@example.invalid' };
+  assert.throws(() => getEmailConfig(settings), /email_not_configured/);
+  assert.throws(() => getEmailConfig({ ...settings, OPERATOR_EMAIL: 'operator@example.invalid\nBcc: other@example.invalid' }), /email_not_configured/);
+  assert.equal(getEmailConfig({ ...settings, OPERATOR_EMAIL: 'operator@example.invalid' }).operator, 'operator@example.invalid');
+  const previous = process.env.CRON_SECRET;
+  const previousHost = process.env.SMTP_HOST;
+  process.env.CRON_SECRET = 'x'.repeat(32);
+  delete process.env.SMTP_HOST;
+  try {
+    assert.equal((await emailCron.GET(new Request('https://example.invalid/api/cron/email'))).status, 401);
+    const oldError = console.error;
+    console.error = () => {};
+    try {
+      assert.equal((await emailCron.GET(new Request('https://example.invalid/api/cron/email', {
+        headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+      }))).status, 503);
+    } finally {
+      console.error = oldError;
+    }
+  } finally {
+    if (previous === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previous;
+    if (previousHost === undefined) delete process.env.SMTP_HOST;
+    else process.env.SMTP_HOST = previousHost;
+  }
+});

@@ -1,24 +1,61 @@
 # Hani Bite Garlic Crunchy
 
-React single-page site built with Vite.
+A Next.js storefront for Hani Bite Garlic Crunchy.
 
 ## Run locally
+
+Use Node.js 20.9 or newer:
 
 ```sh
 npm install
 npm run dev
 ```
 
-## Production build
+Copy `.env.example` to `.env.local` and fill in the Firebase web app settings from Firebase Console → Project settings → Your apps. Enable **Google** and **Email/Password** in Firebase Console → Authentication → Sign-in method. Add `localhost` and your Vercel domain to Authentication → Settings → Authorized domains.
 
-```sh
-npm run build
-npm run preview
-```
+Open the local URL printed by Next.js (usually http://localhost:3000). Restart the dev server after changing environment variables.
 
-## Deploy to GitHub Pages
+## Build and deploy
 
-The workflow in `.github/workflows/pages.yml` deploys the site when changes are pushed to `main`.
-In the repository settings, set **Pages > Build and deployment > Source** to **GitHub Actions**.
+Run `npm run build` to build the production application and `npm start` to serve it locally.
 
-The project site URL is <https://zarepp.github.io/hani-bite-garlic-crunchy/>.
+To prepare a Vercel deployment:
+
+1. Commit and push the application changes to the deployment branch, then import the repository into Vercel. Vercel detects Next.js and uses the default build settings. Git deployments only include committed files.
+2. In Vercel **Project Settings → Environment Variables**, add the following to the intended environment:
+   - Public browser configuration: `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, and `NEXT_PUBLIC_FIREBASE_APP_ID`.
+   - Server configuration: `DATABASE_URL`, `BILLPLZ_SECRET_KEY`, `BILLPLZ_X_SIGNATURE_KEY`, `BILLPLZ_COLLECTION_ID`, `BILLPLZ_API_BASE_URL`, `BILLPLZ_PUBLIC_BASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and `OPERATOR_EMAIL`. Set `CRON_SECRET` as well if manual email recovery is needed. Store credentials and `CRON_SECRET` as Vercel Secrets; never put them in `NEXT_PUBLIC_` variables or commit them.
+3. Set `BILLPLZ_PUBLIC_BASE_URL` to the deployment's stable public HTTPS origin, not a local ngrok tunnel. Checkout only works when the storefront is opened at this exact origin; other aliases and preview URLs require their own matching configuration. Add that domain to Firebase Authentication's authorized domains and enable the required sign-in methods.
+4. Configure the database, Billplz, and email as described below, then deploy or redeploy. Set variables separately for Production and Preview; use an isolated database and sandbox Billplz credentials for testing rather than production customer data or credentials.
+
+Use the Billplz sandbox URL and sandbox credentials until you are ready for real payments. For production, switch the API URL, collection, and keys together to their production counterparts. Local environment files are excluded from Vercel uploads; configure values in Vercel rather than relying on `.env.local`.
+
+The storefront, Firebase sign-in, and in-memory cart are available. Checkout uses Billplz and PostgreSQL after the server settings below are configured. The cart does not persist between visits, except while a payment is being checked. The app does not use Firestore.
+
+For local authentication testing, run the Firebase Authentication emulator on port 9099 and set `NEXT_PUBLIC_USE_FIREBASE_AUTH_EMULATOR=true` in `.env.local`. If the emulator uses a different address, set `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL` as well. Leave emulator mode unset or false for Vercel and normal Firebase Authentication. Emulator users are separate from live users.
+
+The old local `functions/` directory and ignored environment files may still contain previous Firebase/Billplz settings. They are retained to avoid deleting local work and secrets, are not used by the Next.js app, and are excluded from Vercel uploads. Do not commit credentials.
+
+## Billplz checkout
+
+1. Provision a PostgreSQL database accessible from Vercel and apply [`db/schema.sql`](db/schema.sql), for example with `psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f db/schema.sql`. Use a database connection with TLS as recommended by your provider. For an existing installation, pause checkout while applying the script and deploying the updated app; the script backfills order items from existing order snapshots.
+2. Set `DATABASE_URL`, `BILLPLZ_SECRET_KEY`, `BILLPLZ_X_SIGNATURE_KEY`, and `BILLPLZ_COLLECTION_ID` in `.env.local` and in Vercel's server environment variables. Do not use the `NEXT_PUBLIC_` prefix for these values. Enable X-Signature callbacks in your Billplz account.
+3. Set `BILLPLZ_PUBLIC_BASE_URL` to the exact public HTTPS origin of the app, without a path. Set `BILLPLZ_API_BASE_URL` to `https://www.billplz-sandbox.com/api/v3` for sandbox; production requires the production URL and production credentials.
+4. For local testing, expose the Next.js server through an HTTPS tunnel, set `BILLPLZ_PUBLIC_BASE_URL` to the tunnel origin, restart the server, and **open the storefront through that same origin**. Billplz must be able to reach `/api/billplz/callback`. Restart or redeploy after changing environment variables.
+
+The server validates the cart and calculates prices, saves order and delivery details in PostgreSQL, creates a Billplz bill, and records the payment status only after a validated callback. Each `orders` row has related `order_items` rows; its `items` JSON retains the original checkout snapshot for compatibility. Prices and names are snapshots, not foreign keys to the app's catalog, and Firebase accounts are not stored in PostgreSQL. A returned customer sees a pending status until that callback has been processed. Checkout stays disabled if configuration or database access is missing. Orders can be viewed in the database; an order-management interface is not yet implemented. Set an appropriate retention and access policy for customer data before accepting real orders.
+
+## Operator order emails
+
+When a validated Billplz callback confirms payment, the app records a notification job and immediately attempts to send a plain-text email to the operator. It includes the order, customer contact, and delivery details needed for fulfillment. The app does not email customers. Mail transport is independent of payment processing, so an SMTP outage does not undo a saved payment.
+
+1. Before upgrading an installation with the earlier customer-email implementation, pause checkout and disable the old dispatcher; wait for any in-flight sends to finish. Apply the updated schema and deploy the new app before re-enabling dispatch. The migration cancels pending legacy customer-email jobs and prevents new ones from being queued; old jobs already marked `sending` or `uncertain` need operator review and are ignored by the new dispatcher. Previously sent mail cannot be recalled. Existing successful orders are not notified retroactively.
+2. Select an SMTP provider that permits connections from Vercel and verify the sender domain. Set server-only `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (a single sender email address), and `OPERATOR_EMAIL` (a single authorized recipient). Use port 465 for implicit TLS or a STARTTLS-capable port such as 587. Set the same values in Vercel; redeploy after changing them.
+3. There is no email schedule. If delivery cannot be attempted or an explicit temporary SMTP rejection occurs, the job remains pending. A repeated validated paid callback can retry it after its backoff; otherwise an operator must investigate and retry manually. For manual recovery, set a private `CRON_SECRET` of at least 32 characters and call `/api/cron/email` with `Authorization: Bearer <CRON_SECRET>`. This protected endpoint processes up to 25 eligible pending jobs per call and is not scheduled.
+4. Monitor logs and `email_jobs` for `pending`, `sending`, `sent`, `failed`, `uncertain`, and legacy `cancelled` jobs. `sent` means SMTP accepted the message, not that it reached the inbox. Explicit temporary SMTP rejections may be retried up to five attempts with backoff; permanent rejections are marked failed. Timeouts and unknown outcomes become `uncertain`; interrupted `sending` jobs are marked `uncertain` by a later dispatch after 10 minutes. Check the provider before manually requeueing an uncertain job to avoid duplicates.
+
+Missing SMTP settings or operator address leave the notification pending and log an error; they do not reverse a successful payment. A valid `CRON_SECRET` is needed only for manual recovery. If bill creation or saving the bill fails after a request to Billplz, the order may remain `creating`. Check the Billplz dashboard and server logs for the order and bill before recovery or another payment attempt; do not blindly create another bill.
+
+## Feature specifications
+
+Feature specifications are under [`specs/`](specs/README.md). The backend specification retains its historical directory name but describes the current Next.js, PostgreSQL, and Billplz setup.

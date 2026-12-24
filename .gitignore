@@ -1,2 +1,13 @@
 node_modules/
 dist/
+.next/
+.vercel/
+.env
+.env.*
+!.env.example
+.firebase/
+.secret.local
+firebase-debug.log
+firestore-debug.log
+.wwebjs_auth/
+.wwebjs_cache/

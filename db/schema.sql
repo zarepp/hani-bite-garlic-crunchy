@@ -1,0 +1,68 @@
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS orders (
+  id uuid PRIMARY KEY,
+  customer_name text NOT NULL,
+  customer_email text NOT NULL,
+  customer_phone text NOT NULL,
+  delivery_address text NOT NULL,
+  items jsonb NOT NULL,
+  subtotal_cents integer NOT NULL,
+  delivery_fee_cents integer NOT NULL,
+  total_cents integer NOT NULL,
+  payment_status text NOT NULL CHECK (payment_status IN ('creating', 'pending', 'succeeded', 'failed', 'creation_failed')),
+  billplz_bill_id text UNIQUE,
+  billplz_bill_url text,
+  billplz_collection_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id text NOT NULL,
+  product_name text NOT NULL,
+  quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 50),
+  unit_price_cents integer NOT NULL CHECK (unit_price_cents >= 0),
+  line_total_cents integer NOT NULL CHECK (line_total_cents = quantity * unit_price_cents),
+  PRIMARY KEY (order_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS email_jobs (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('order_confirmation', 'payment_confirmation', 'operator_paid_order')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'cancelled')),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
+  claimed_at timestamptz,
+  last_error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (order_id, kind)
+);
+
+ALTER TABLE email_jobs DROP CONSTRAINT IF EXISTS email_jobs_kind_check;
+ALTER TABLE email_jobs ADD CONSTRAINT email_jobs_kind_check
+  CHECK (kind IN ('order_confirmation', 'payment_confirmation', 'operator_paid_order'));
+ALTER TABLE email_jobs DROP CONSTRAINT IF EXISTS email_jobs_status_check;
+ALTER TABLE email_jobs ADD CONSTRAINT email_jobs_status_check
+  CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'cancelled'));
+
+UPDATE email_jobs SET status = 'cancelled', last_error = 'customer_email_disabled', updated_at = now()
+WHERE kind IN ('order_confirmation', 'payment_confirmation') AND status = 'pending';
+
+ALTER TABLE email_jobs DROP CONSTRAINT IF EXISTS email_jobs_operator_only_pending_check;
+ALTER TABLE email_jobs ADD CONSTRAINT email_jobs_operator_only_pending_check
+  CHECK (kind = 'operator_paid_order' OR status <> 'pending');
+
+CREATE INDEX IF NOT EXISTS email_jobs_dispatch_idx ON email_jobs (status, next_attempt_at);
+
+INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price_cents, line_total_cents)
+SELECT orders.id, item->>'id', item->>'name', (item->>'quantity')::integer,
+  (item->>'priceCents')::integer, (item->>'lineTotalCents')::integer
+FROM orders
+CROSS JOIN LATERAL jsonb_array_elements(orders.items) AS item
+ON CONFLICT (order_id, product_id) DO NOTHING;
+
+COMMIT;
