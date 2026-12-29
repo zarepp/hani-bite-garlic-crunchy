@@ -166,7 +166,7 @@ export async function POST(request) {
       amount: String(order.totalCents),
       description: `Hani Bite order ${orderId}`,
       callback_url: `${config.publicOrigin}/api/billplz/callback`,
-      redirect_url: `${config.publicOrigin}/payment/result?order_id=${orderId}`,
+      redirect_url: `${config.publicOrigin}/api/billplz/redirect?order_id=${orderId}`,
       deliver: 'false',
       reference_1_label: 'Bank Code',
       reference_1: gatewayCode,

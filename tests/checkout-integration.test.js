@@ -8,6 +8,7 @@ import nodemailer from 'nodemailer';
 import * as checkout from '../app/api/checkout/route.js';
 import * as callback from '../app/api/billplz/callback/route.js';
 import * as orderStatus from '../app/api/orders/[id]/route.js';
+import * as paymentRedirect from '../app/api/billplz/redirect/route.js';
 import { getDatabase } from '../lib/db.js';
 import { dispatchEmailJobs, getEmailConfig } from '../lib/email.js';
 import * as emailCron from '../app/api/cron/email/route.js';
@@ -87,6 +88,14 @@ test('notifies only the operator after a validated successful payment', async ()
       body: new URLSearchParams({ ...fields, x_signature: digest }),
     });
   };
+  const signedRedirect = (orderId, fields, overrides = {}) => {
+    const canonical = Object.entries(fields).map(([name, value]) => `billplz${name}${value}`)
+      .sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1).join('|');
+    const x_signature = createHmac('sha256', process.env.BILLPLZ_X_SIGNATURE_KEY).update(canonical).digest('hex');
+    const query = new URLSearchParams({ order_id: orderId });
+    for (const [name, value] of Object.entries({ ...fields, x_signature, ...overrides })) query.set(`billplz[${name}]`, value);
+    return new Request(`${origin}/api/billplz/redirect?${query}`);
+  };
   try {
     const availability = await checkout.GET(new Request('https://localhost:3000/api/checkout', {
       headers: { host: new URL(origin).host },
@@ -149,7 +158,7 @@ test('notifies only the operator after a validated successful payment', async ()
     assert.equal(submitted.get('reference_1'), 'MB2U0227');
     assert.equal(created.billUrl, 'https://www.billplz-sandbox.com/bills/local-test-bill?source=test&auto_submit=true');
     assert.equal(submitted.get('callback_url'), `${origin}/api/billplz/callback`);
-    assert.equal(submitted.get('redirect_url'), `${origin}/payment/result?order_id=${created.orderId}`);
+    assert.equal(submitted.get('redirect_url'), `${origin}/api/billplz/redirect?order_id=${created.orderId}`);
     const sql = getDatabase(databaseUrl);
     assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs`)[0].count, 0);
     const [item] = await sql`SELECT product_id, quantity, unit_price_cents FROM order_items WHERE order_id = ${created.orderId}`;
@@ -172,7 +181,15 @@ test('notifies only the operator after a validated successful payment', async ()
     assert.equal((await sql`SELECT count(*)::int AS count FROM orders`)[0].count, 1);
     assert.equal(billRequests, 1);
     const params = Promise.resolve({ id: created.orderId });
-    assert.equal((await (await orderStatus.GET(null, { params })).json()).status, 'pending');
+    const status = async () => (await (await orderStatus.GET(null, { params })).json()).status;
+    // The bill stays payable after a failure, so the later paid callback below must still succeed.
+    const unpaid = { id: 'local-test-bill', paid: 'false', paid_at: '' };
+    await paymentRedirect.GET(signedRedirect(created.orderId, unpaid, { paid: 'true' }));
+    assert.equal(await status(), 'pending');
+    const redirected = await paymentRedirect.GET(signedRedirect(created.orderId, unpaid));
+    assert.equal(redirected.status, 303);
+    assert.equal(redirected.headers.get('location'), `/payment/result?order_id=${created.orderId}`);
+    assert.equal(await status(), 'failed');
 
     const fields = { id: 'local-test-bill', collection_id: 'local-test-collection', amount: '2000', paid_amount: '2000', paid: 'true' };
     const badSignature = new Request(`${origin}/api/billplz/callback`, {
@@ -311,6 +328,16 @@ test('notifies only the operator after a validated successful payment', async ()
     assert.deepEqual([...await sql`SELECT status, last_error FROM email_jobs WHERE order_id = ${temporaryOrderId}`],
       [{ status: 'pending', last_error: 'smtp_temporary' }]);
     assert.equal(attempts, 1);
+
+    // A paid redirect that beats the callback must still leave the operator email queued.
+    await sql`UPDATE orders SET payment_status = 'failed' WHERE id = ${temporaryOrderId}`;
+    await sql`DELETE FROM email_jobs WHERE order_id = ${temporaryOrderId}`;
+    const paidRedirect = { id: 'temporary-test-bill', paid: 'true', paid_at: '2026-01-01 10:00:00 +0800' };
+    await paymentRedirect.GET(signedRedirect(temporaryOrderId, paidRedirect));
+    await paymentRedirect.GET(signedRedirect(temporaryOrderId, { ...paidRedirect, paid: 'false' }));
+    assert.equal((await sql`SELECT payment_status FROM orders WHERE id = ${temporaryOrderId}`)[0].payment_status, 'succeeded');
+    assert.deepEqual([...await sql`SELECT status FROM email_jobs WHERE order_id = ${temporaryOrderId}`],
+      [{ status: 'pending' }]);
     const paypal = await checkout.POST(request({ ...input, methodCode: 'paypal', gatewayCode: 'BP-PPL01' }));
     assert.equal(paypal.status, 200);
     assert.equal(submitted.get('reference_1'), 'BP-PPL01');

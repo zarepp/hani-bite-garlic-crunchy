@@ -18,7 +18,7 @@ Notify the operator of a confirmed paid order so it can be fulfilled.
 ## Acceptance criteria
 
 1. A paid-order email identifies the order and includes the purchased items, quantities, prices, delivery fee, total in MYR, and customer name, email, phone, and delivery address needed for fulfillment.
-2. No email is queued for checkout creation, unpaid or failed payments, invalid or unmatched callbacks, or a customer redirect. Repeated paid callbacks do not create duplicate jobs.
+2. No email is queued for checkout creation, unpaid or failed payments, invalid or unmatched callbacks or redirects, or an unpaid customer redirect. A signed paid redirect that arrives before the callback queues the job, and the callback sends it. Repeated paid callbacks do not create duplicate jobs.
 3. Message content comes from stored server-side order data. Provide a plain-text message; if HTML is also used, escape customer-supplied values. Do not include passwords, payment credentials, or payment links.
 4. Persist the operator notification job in PostgreSQL in the same transaction as the first transition to `succeeded`. SMTP delivery happens outside the transaction. An enqueue failure is surfaced so the callback can be retried without losing the notification.
 5. Attempt the paid order's email in the callback after the payment transaction commits. Record attempts and bounded backoff for explicit transient SMTP rejections; retry eligible pending jobs only on a repeated paid callback or authorized manual dispatch. Expose permanently failed or uncertain deliveries for investigation without rolling back an already saved payment.

@@ -1,6 +1,7 @@
 import { getDatabase } from '../../../../lib/db.js';
 import { createEmailTransport, dispatchEmailJobs, getEmailConfig } from '../../../../lib/email.js';
 import { getPaymentConfig } from '../../../../lib/payment-config.js';
+import { recordPaymentStatus } from '../../../../lib/payment-status.js';
 import signature from '../../../../lib/billplz-signature.cjs';
 
 export const runtime = 'nodejs';
@@ -45,28 +46,8 @@ export async function POST(request) {
   try {
     const sql = getDatabase(config.databaseUrl);
     const status = paid ? 'succeeded' : fields.transaction_status === 'failed' ? 'failed' : null;
-    const order = await sql.begin(async (transaction) => {
-      const [existing] = await transaction`
-        SELECT id, payment_status FROM orders
-        WHERE billplz_bill_id = ${fields.id} AND billplz_collection_id = ${fields.collection_id}
-            AND total_cents = ${amount} FOR UPDATE
-      `;
-      if (!existing) return null;
-      await transaction`
-        UPDATE orders SET
-          payment_status = CASE
-            WHEN payment_status = 'succeeded' OR ${status}::text IS NULL THEN payment_status
-            ELSE ${status}::text
-          END,
-          updated_at = now()
-        WHERE id = ${existing.id}
-      `;
-      if (paid && existing.payment_status !== 'succeeded') {
-        await transaction`INSERT INTO email_jobs (order_id, kind) VALUES (${existing.id}, 'operator_paid_order')
-          ON CONFLICT (order_id, kind) DO NOTHING`;
-      }
-      return existing;
-    });
+    const order = await recordPaymentStatus(sql,
+      { billId: fields.id, collectionId: fields.collection_id, amount }, status);
     if (!order) return new Response('Order not found', { status: 404 });
     if (paid) {
       let transport;

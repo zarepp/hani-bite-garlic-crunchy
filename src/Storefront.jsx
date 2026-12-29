@@ -116,6 +116,7 @@ export default function Storefront({ pricing }) {
   const [completedCashOnDelivery, setCompletedCashOnDelivery] = useState(false);
   const [codAttempt, setCodAttempt] = useState(null);
   const [paymentNotice, setPaymentNotice] = useState('');
+  const [restoredForm, setRestoredForm] = useState(null);
   const authRef = useRef(null);
   const orderBusyRef = useRef(false);
   const cartItems = flavors
@@ -200,6 +201,10 @@ export default function Storefront({ pricing }) {
       }
     }
     setQuantities(restored);
+    if (saved.form) {
+      setRestoredForm(saved.form);
+      setSelectedMethodCode('fpx');
+    }
     setPendingOrderId(saved.orderId);
     setPaymentNotice(returnOrderId && returnOrderId !== saved.orderId
       ? 'Rujukan bayaran tidak sepadan. Pesanan asal masih sedang disemak.'
@@ -404,16 +409,17 @@ export default function Storefront({ pricing }) {
         setCheckoutError('Selesaikan pesanan COD terdahulu atau hubungi kedai sebelum membuat pesanan lain.');
         return;
       }
+      const customer = {
+        name: formData.get('customerName'),
+        email: formData.get('customerEmail'),
+        phone: formData.get('phone'),
+        address: formData.get('address'),
+      };
       const response = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customer: {
-            name: formData.get('customerName'),
-            email: formData.get('customerEmail'),
-            phone: formData.get('phone'),
-            address: formData.get('address'),
-          },
+          customer,
           items,
           totalCents,
           methodCode: selectedMethodCode,
@@ -460,7 +466,10 @@ export default function Storefront({ pricing }) {
         return;
       }
       setPendingOrderId(result.orderId);
-      sessionStorage.setItem(checkoutStorageKey, JSON.stringify({ orderId: result.orderId, items }));
+      // Kept for this tab only, so the form can be refilled if the payment fails.
+      sessionStorage.setItem(checkoutStorageKey, JSON.stringify({
+        orderId: result.orderId, items, form: { ...customer, gatewayCode: formData.get('gatewayCode') },
+      }));
       window.location.assign(result.billUrl);
     } catch (error) {
       console.error('Checkout failed:', error);
@@ -702,13 +711,13 @@ export default function Storefront({ pricing }) {
                 <form className="checkout-form" onSubmit={submitOrder}>
                   <h3>Maklumat penghantaran</h3>
                   <label htmlFor="customer-name">Nama penuh</label>
-                  <input id="customer-name" name="customerName" autoComplete="name" maxLength={80} required />
+                  <input id="customer-name" name="customerName" defaultValue={restoredForm?.name} autoComplete="name" maxLength={80} required />
                   <label htmlFor="customer-email">Alamat e-mel</label>
-                  <input id="customer-email" name="customerEmail" type="email" autoComplete="email" maxLength={254} required />
+                  <input id="customer-email" name="customerEmail" defaultValue={restoredForm?.email} type="email" autoComplete="email" maxLength={254} required />
                   <label htmlFor="customer-phone">Nombor telefon</label>
-                  <input id="customer-phone" name="phone" type="tel" autoComplete="tel" pattern="[+]?[0-9]{8,15}" required />
+                  <input id="customer-phone" name="phone" defaultValue={restoredForm?.phone} type="tel" autoComplete="tel" pattern="[+]?[0-9]{8,15}" required />
                   <label htmlFor="customer-address">Alamat penghantaran</label>
-                  <textarea id="customer-address" name="address" autoComplete="street-address" rows={3} minLength={8} maxLength={500} required />
+                  <textarea id="customer-address" name="address" defaultValue={restoredForm?.address} autoComplete="street-address" rows={3} minLength={8} maxLength={500} required />
                   <section className="payment-section" aria-labelledby="payment-methods-title">
                     <fieldset className="payment-methods">
                       <legend id="payment-methods-title"><h3>Kaedah pembayaran</h3></legend>
@@ -744,6 +753,7 @@ export default function Storefront({ pricing }) {
                                   {method.gateways.map((gateway) => (
                                     <label className="fpx-bank-option" key={gateway.code}>
                                       <input type="radio" name="gatewayCode" value={gateway.code} required
+                                        defaultChecked={restoredForm?.gatewayCode === gateway.code}
                                         disabled={isOrderBusy || Boolean(pendingOrderId)} />
                                       <span>{gateway.name}</span>
                                     </label>
