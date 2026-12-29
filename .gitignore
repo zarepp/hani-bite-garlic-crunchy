@@ -8,5 +8,3 @@ dist/
 .firebase/
 .secret.local
 firebase-debug.log
-.wwebjs_auth/
-.wwebjs_cache/

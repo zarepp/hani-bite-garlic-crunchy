@@ -3,5 +3,3 @@
 .secret.local
 .firebase/
 firebase-debug.log
-.wwebjs_auth/
-.wwebjs_cache/
