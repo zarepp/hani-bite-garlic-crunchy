@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createServer } from 'pglite-server';
 import nodemailer from 'nodemailer';
 import * as checkout from '../app/api/checkout/route.js';
+import { resetRateLimits } from '../lib/rate-limit.js';
 import * as callback from '../app/api/billplz/callback/route.js';
 import * as orderStatus from '../app/api/orders/[id]/route.js';
 import * as paymentRedirect from '../app/api/billplz/redirect/route.js';
@@ -72,9 +73,11 @@ test('notifies only the operator after a validated successful payment', async ()
     const id = billRequests === 1 ? 'local-test-bill' : 'paypal-test-bill';
     return Response.json({ id, url: `https://www.billplz-sandbox.com/bills/${id}?source=test` });
   };
+  let clientCounter = 0;
   const request = (body) => new Request('https://localhost:3000/api/checkout', {
     method: 'POST',
-    headers: { origin, host: new URL(origin).host, 'content-type': 'application/json' },
+    headers: { origin, host: new URL(origin).host, 'content-type': 'application/json',
+      'x-forwarded-for': `10.0.0.${++clientCounter}` },
     body: JSON.stringify(body),
   });
   const signedCallback = (fields) => {

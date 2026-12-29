@@ -4,15 +4,21 @@ import { billplzMobile, cashOnDeliveryMethod, isValidOrderId, validateOrder } fr
 import { getPaymentConfig, matchesPublicHost } from '../../../lib/payment-config.js';
 import { getPaymentMethods } from '../../../lib/billplz-gateways.js';
 import { getPricing } from '../../../lib/pricing.js';
+import { clientAddress, isRateLimited } from '../../../lib/rate-limit.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function tooManyRequests() {
+  return Response.json({ error: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '60' } });
+}
 
 function unavailable() {
   return Response.json({ error: 'checkout_unavailable' }, { status: 503 });
 }
 
 export async function GET(request) {
+  if (isRateLimited(`checkout-get:${clientAddress(request)}`, 60, 60_000)) return tooManyRequests();
   try {
     const config = getPaymentConfig();
     if (!matchesPublicHost(request, config.publicOrigin)) return unavailable();
@@ -39,6 +45,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  if (isRateLimited(`checkout-post:${clientAddress(request)}`, 10, 10 * 60_000)) return tooManyRequests();
   const origin = request.headers.get('origin');
   if (!origin) {
     return Response.json({ error: 'invalid_origin' }, { status: 403 });
