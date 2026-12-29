@@ -1,4 +1,5 @@
-BEGIN;
+DO $schema$
+BEGIN
 
 CREATE TABLE IF NOT EXISTS orders (
   id uuid PRIMARY KEY,
@@ -11,12 +12,19 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_fee_cents integer NOT NULL,
   total_cents integer NOT NULL,
   payment_status text NOT NULL CHECK (payment_status IN ('creating', 'pending', 'succeeded', 'failed', 'creation_failed')),
+  payment_method text NOT NULL DEFAULT 'billplz' CHECK (payment_method IN ('billplz', 'cash_on_delivery')),
   billplz_bill_id text UNIQUE,
   billplz_bill_url text,
-  billplz_collection_id text NOT NULL,
+  billplz_collection_id text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'billplz';
+ALTER TABLE orders ALTER COLUMN billplz_collection_id DROP NOT NULL;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_method_check;
+ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check
+  CHECK (payment_method IN ('billplz', 'cash_on_delivery'));
 
 CREATE TABLE IF NOT EXISTS order_items (
   order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -65,4 +73,5 @@ FROM orders
 CROSS JOIN LATERAL jsonb_array_elements(orders.items) AS item
 ON CONFLICT (order_id, product_id) DO NOTHING;
 
-COMMIT;
+END;
+$schema$;

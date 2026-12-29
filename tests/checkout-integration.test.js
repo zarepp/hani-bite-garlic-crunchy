@@ -48,11 +48,29 @@ test('notifies only the operator after a validated successful payment', async ()
   });
   let submitted;
   let billRequests = 0;
+  let gatewayUnavailable = false;
+  let allDisabled = false;
   globalThis.fetch = async (url, options) => {
+    if (url === 'https://www.billplz-sandbox.com/api/v4/payment_gateways') {
+      if (gatewayUnavailable) return new Response('', { status: 503 });
+      return Response.json({ payment_gateways: [
+        { code: 'MB2U0227', active: true, category: 'fpx' },
+        { code: 'OCBC0229', active: false, category: 'fpx' },
+        { code: 'BP-PPL01', active: true, category: 'paypal' },
+      ] });
+    }
+    if (url === `https://www.billplz-sandbox.com/api/v3/collections/${process.env.BILLPLZ_COLLECTION_ID}/payment_methods`) {
+      return Response.json({ payment_methods: [
+        { code: 'fpx', name: 'Online Banking', active: !allDisabled },
+        { code: 'paypal', name: 'PAYPAL', active: !allDisabled },
+        { code: 'other', name: 'Other', active: false },
+      ] });
+    }
     assert.equal(url, 'https://www.billplz-sandbox.com/api/v3/bills');
     billRequests += 1;
     submitted = new URLSearchParams(options.body);
-    return Response.json({ id: 'local-test-bill', url: 'https://www.billplz-sandbox.com/bills/local-test-bill' });
+    const id = billRequests === 1 ? 'local-test-bill' : 'paypal-test-bill';
+    return Response.json({ id, url: `https://www.billplz-sandbox.com/bills/${id}?source=test` });
   };
   const request = (body) => new Request('https://localhost:3000/api/checkout', {
     method: 'POST',
@@ -70,36 +88,84 @@ test('notifies only the operator after a validated successful payment', async ()
     });
   };
   try {
-    assert.equal((await checkout.GET(new Request('https://localhost:3000/api/checkout', {
+    const availability = await checkout.GET(new Request('https://localhost:3000/api/checkout', {
       headers: { host: new URL(origin).host },
-    }))).status, 200);
+    }));
+    assert.equal(availability.status, 200);
+    assert.deepEqual(await availability.json(), { available: true, methods: [
+      { code: 'fpx', name: 'Online Banking', active: true, gateways: [{ code: 'MB2U0227', name: 'Maybank2u' }] },
+      { code: 'paypal', name: 'PAYPAL', active: true, gateways: [{ code: 'BP-PPL01', name: 'BP-PPL01' }] },
+      { code: 'other', name: 'Other', active: false, gateways: [] },
+    ], onlineUnavailable: false });
+    process.env.BILLPLZ_COLLECTION_ID = 'disabled-collection';
+    allDisabled = true;
+    const disabledAvailability = await checkout.GET(new Request('https://localhost:3000/api/checkout', {
+      headers: { host: new URL(origin).host },
+    }));
+    assert.equal(disabledAvailability.status, 200);
+    assert.equal((await disabledAvailability.json()).available, true);
+    process.env.BILLPLZ_COLLECTION_ID = 'local-test-collection';
+    allDisabled = false;
     assert.equal((await checkout.POST(request({ items: [] }))).status, 400);
     assert.equal((await checkout.POST(new Request(`${origin}/api/checkout`, {
       method: 'POST', headers: { origin: 'https://other.example.invalid' }, body: '{}',
     }))).status, 403);
-    const response = await checkout.POST(request({
+    const input = {
       customer: { name: 'Test Customer', email: 'customer@example.invalid', phone: '0123456789', address: '123 Test Street' },
       items: [{ id: 'ori', quantity: 1, priceCents: 1 }],
-    }));
+      methodCode: 'fpx',
+      gatewayCode: 'MB2U0227',
+    };
+    process.env.BILLPLZ_COLLECTION_ID = 'unavailable-collection';
+    gatewayUnavailable = true;
+    const oldError = console.error;
+    console.error = () => {};
+    try {
+      assert.equal((await checkout.POST(request(input))).status, 503);
+    } finally {
+      console.error = oldError;
+      process.env.BILLPLZ_COLLECTION_ID = 'local-test-collection';
+      gatewayUnavailable = false;
+    }
+    for (const selection of [
+      { methodCode: undefined, gatewayCode: 'MB2U0227' },
+      { methodCode: 'fpx', gatewayCode: undefined },
+      { methodCode: 'fpx', gatewayCode: 'OCBC0229' },
+      { methodCode: 'fpx', gatewayCode: 'BP-PPL01' },
+      { methodCode: 'other', gatewayCode: 'MB2U0227' },
+      { methodCode: 'unknown', gatewayCode: 'MB2U0227' },
+    ]) {
+      const invalid = await checkout.POST(request({ ...input, ...selection }));
+      assert.equal(invalid.status, 400);
+      assert.equal((await invalid.json()).error, 'invalid_gateway');
+    }
+    assert.equal(billRequests, 0);
+    const response = await checkout.POST(request(input));
     assert.equal(response.status, 200);
     const created = await response.json();
     assert.equal(submitted.get('amount'), '2000');
+    assert.equal(submitted.get('reference_1_label'), 'Bank Code');
+    assert.equal(submitted.get('reference_1'), 'MB2U0227');
+    assert.equal(created.billUrl, 'https://www.billplz-sandbox.com/bills/local-test-bill?source=test&auto_submit=true');
     assert.equal(submitted.get('callback_url'), `${origin}/api/billplz/callback`);
+    assert.equal(submitted.get('redirect_url'), `${origin}/payment/result?order_id=${created.orderId}`);
     const sql = getDatabase(databaseUrl);
     assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs`)[0].count, 0);
     const [item] = await sql`SELECT product_id, quantity, unit_price_cents FROM order_items WHERE order_id = ${created.orderId}`;
     assert.deepEqual(item, { product_id: 'ori', quantity: 1, unit_price_cents: 1200 });
     await sql`ALTER TABLE order_items ADD CONSTRAINT test_reject_cheese CHECK (product_id <> 'cheese')`;
-    const oldError = console.error;
+    const previousError = console.error;
     console.error = () => {};
     try {
       const failed = await checkout.POST(request({
         customer: { name: 'Test', email: 'test@example.invalid', phone: '0123456789', address: '123 Test Street' },
         items: [{ id: 'cheese', quantity: 1 }],
+        methodCode: 'fpx',
+        gatewayCode: 'MB2U0227',
       }));
       assert.equal(failed.status, 503);
     } finally {
-      console.error = oldError;
+      console.error = previousError;
     }
     assert.equal((await sql`SELECT count(*)::int AS count FROM orders`)[0].count, 1);
     assert.equal(billRequests, 1);
@@ -243,6 +309,44 @@ test('notifies only the operator after a validated successful payment', async ()
     assert.deepEqual([...await sql`SELECT status, last_error FROM email_jobs WHERE order_id = ${temporaryOrderId}`],
       [{ status: 'pending', last_error: 'smtp_temporary' }]);
     assert.equal(attempts, 1);
+    const paypal = await checkout.POST(request({ ...input, methodCode: 'paypal', gatewayCode: 'BP-PPL01' }));
+    assert.equal(paypal.status, 200);
+    assert.equal(submitted.get('reference_1'), 'BP-PPL01');
+
+    process.env.BILLPLZ_COLLECTION_ID = 'unavailable-collection';
+    gatewayUnavailable = true;
+    console.error = () => {};
+    try {
+      const availableWithCod = await checkout.GET(new Request('https://localhost:3000/api/checkout', {
+        headers: { host: new URL(origin).host },
+      }));
+      assert.deepEqual(await availableWithCod.json(), { available: true, methods: [], onlineUnavailable: true });
+      const requestId = '12345678-1234-4123-8123-123456789abc';
+      const codInput = { ...input, methodCode: '__cash_on_delivery__', gatewayCode: null, requestId };
+      assert.equal((await checkout.POST(request({ ...codInput, requestId: 'invalid' }))).status, 400);
+      assert.equal((await checkout.POST(request({ ...codInput, gatewayCode: 'MB2U0227' }))).status, 400);
+      const billsBeforeCod = billRequests;
+      const mailBeforeCod = sent.length;
+      const cod = await checkout.POST(request(codInput));
+      assert.equal(cod.status, 200);
+      assert.deepEqual(await cod.json(), { orderId: requestId, paymentMethod: 'cash_on_delivery' });
+      assert.equal((await checkout.POST(request(codInput))).status, 200);
+      assert.equal((await checkout.POST(request({ ...codInput, customer: { ...input.customer, name: 'Different' } }))).status, 409);
+      assert.equal((await checkout.POST(request({ ...codInput, requestId: '12345678-1234-4123-8123-123456789abd',
+        items: [{ id: 'cheese', quantity: 1 }] }))).status, 503);
+      assert.equal(billRequests, billsBeforeCod);
+      assert.equal(sent.length, mailBeforeCod);
+      assert.deepEqual([...await sql`SELECT payment_method, payment_status, billplz_collection_id, billplz_bill_id
+        FROM orders WHERE id = ${requestId}`],
+      [{ payment_method: 'cash_on_delivery', payment_status: 'pending', billplz_collection_id: null, billplz_bill_id: null }]);
+      assert.equal((await sql`SELECT count(*)::int AS count FROM order_items WHERE order_id = ${requestId}`)[0].count, 1);
+      assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs WHERE order_id = ${requestId}`)[0].count, 0);
+      assert.equal((await sql`SELECT count(*)::int AS count FROM orders WHERE id = ${'12345678-1234-4123-8123-123456789abd'}`)[0].count, 0);
+    } finally {
+      console.error = oldError;
+      process.env.BILLPLZ_COLLECTION_ID = 'local-test-collection';
+      gatewayUnavailable = false;
+    }
   } finally {
     globalThis.fetch = oldFetch;
     nodemailer.createTransport = oldCreateTransport;

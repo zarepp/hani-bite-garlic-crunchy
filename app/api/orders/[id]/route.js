@@ -1,12 +1,13 @@
 import { getDatabase } from '../../../../lib/db.js';
 import { getPaymentConfig } from '../../../../lib/payment-config.js';
+import { isValidOrderId } from '../../../../lib/order.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(_request, { params }) {
   const { id } = await params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+  if (!isValidOrderId(id)) {
     return Response.json({ error: 'invalid_order' }, { status: 400 });
   }
 

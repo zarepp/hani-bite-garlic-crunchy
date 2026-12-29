@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateOrder } from '../lib/catalog.js';
-import { validateOrder } from '../lib/order.js';
+import { isValidOrderId, validateOrder } from '../lib/order.js';
 import { getPaymentConfig } from '../lib/payment-config.js';
+import { getPaymentMethods } from '../lib/billplz-gateways.js';
 import signature from '../lib/billplz-signature.cjs';
 
 const customer = {
@@ -24,6 +25,71 @@ test('rejects invalid quantities, duplicate items, and incomplete delivery detai
   assert.throws(() => calculateOrder([{ id: 'ori', quantity: 1 }, { id: 'ori', quantity: 1 }]));
   assert.throws(() => validateOrder({ customer: { ...customer, email: 'invalid' }, items: [{ id: 'ori', quantity: 1 }] }));
   assert.throws(() => validateOrder({ customer, items: [] }));
+});
+
+test('accepts only valid order references for payment status', () => {
+  assert.equal(isValidOrderId('a1b2c3d4-1234-4567-89ab-0123456789ab'), true);
+  assert.equal(isValidOrderId('A1B2C3D4-1234-4567-89AB-0123456789AB'), true);
+  assert.equal(isValidOrderId('a1b2c'), false);
+  assert.equal(isValidOrderId('a1b2c3d4-1234-1567-89ab-0123456789ab'), false);
+  assert.equal(isValidOrderId(undefined), false);
+});
+
+test('matches collection payment methods to active gateways', async () => {
+  const oldFetch = globalThis.fetch;
+  const config = { apiBase: 'https://www.billplz-sandbox.com/api/v3', collectionId: 'gateway-test', secretKey: 'test' };
+  let calls = 0;
+  let mode = 'ok';
+  globalThis.fetch = async (url) => {
+    calls += 1;
+    if (url.includes('/payment_gateways')) {
+      if (mode === 'error') return new Response('', { status: 503 });
+      return Response.json({ payment_gateways: [
+        { code: 'MB2U0227', active: true, category: 'fpx' },
+        { code: 'NEWBANK', active: true, category: 'fpx' },
+        { code: 'OCBC0229', active: false, category: 'fpx' },
+        { code: 'OTHER', active: true, category: 'paypal' },
+      ] });
+    }
+    return Response.json({ payment_methods: [
+      { code: 'fpx', name: 'Online Banking', active: mode !== 'disabled' },
+      { code: 'paypal', name: 'PAYPAL', active: true },
+      { code: 'other', name: 'Other', active: true },
+    ] });
+  };
+  try {
+    assert.deepEqual(await getPaymentMethods(config), [
+      { code: 'fpx', name: 'Online Banking', active: true, gateways: [
+        { code: 'MB2U0227', name: 'Maybank2u' }, { code: 'NEWBANK', name: 'NEWBANK' },
+      ] },
+      { code: 'paypal', name: 'PAYPAL', active: true, gateways: [{ code: 'OTHER', name: 'OTHER' }] },
+      { code: 'other', name: 'Other', active: true, gateways: [] },
+    ]);
+    await getPaymentMethods(config);
+    assert.equal(calls, 2);
+    mode = 'disabled';
+    assert.equal((await getPaymentMethods({ ...config, collectionId: 'disabled' }))[0].active, false);
+    mode = 'error';
+    await assert.rejects(getPaymentMethods({ ...config, collectionId: 'error' }), /gateways_unavailable/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('offers the Billplz simulator as FPX only on a sandbox collection without FPX', async () => {
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json(url.includes('/payment_gateways')
+    ? { payment_gateways: [{ code: 'BP-FKR01', active: true, category: 'billplz' }] }
+    : { payment_methods: [{ code: 'billplz', name: 'Billplz', active: true }] });
+  try {
+    const config = { collectionId: 'simulator', secretKey: 'test' };
+    const sandbox = await getPaymentMethods({ ...config, apiBase: 'https://www.billplz-sandbox.com/api/v3' });
+    assert.deepEqual(sandbox.find((method) => method.code === 'fpx')?.gateways.map((gateway) => gateway.code), ['BP-FKR01']);
+    const production = await getPaymentMethods({ ...config, apiBase: 'https://www.billplz.com/api/v3' });
+    assert.equal(production.some((method) => method.code === 'fpx'), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
 });
 
 test('requires complete server configuration and a trusted Billplz API origin', () => {

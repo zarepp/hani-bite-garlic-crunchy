@@ -4,6 +4,10 @@
 
 The Next.js app uses Firebase Authentication for Google and email/password accounts. Firestore and the former Firebase order backend are not used. Google sign-in requires the provider and deployed domain to be enabled in Firebase.
 
+The "Log masuk" buttons are hidden while account features are unfinished (`isLoginEnabled` in `src/Storefront.jsx`). Visitors shop and check out as guests; the login requirements below apply once it is re-enabled.
+
+
+
 ## Goal
 
 Let visitors open the sign-in flow from the landing page or cart, authenticate with Firebase, or continue browsing as a guest.

@@ -10,7 +10,9 @@ test('upgrades existing order snapshots and enforces the order-item relationship
   const oldOrdersTable = schema.slice(
     schema.indexOf('CREATE TABLE IF NOT EXISTS orders'),
     schema.indexOf('CREATE TABLE IF NOT EXISTS order_items'),
-  );
+  ).replace("  payment_method text NOT NULL DEFAULT 'billplz' CHECK (payment_method IN ('billplz', 'cash_on_delivery')),\n", '')
+    .replace('  billplz_collection_id text,', '  billplz_collection_id text NOT NULL,')
+    .replace(/ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method[\s\S]*$/, '');
   const orderId = '11111111-1111-4111-8111-111111111111';
 
   try {
@@ -22,10 +24,25 @@ test('upgrades existing order snapshots and enforces the order-item relationship
         2400, 800, 3200, 'pending', 'test-collection')
     `, [orderId, JSON.stringify([{ id: 'ori', name: 'Ori', quantity: 2, priceCents: 1200, lineTotalCents: 2400 }])]);
 
-    await database.exec(schema);
+    const invalidOrderId = '22222222-2222-4222-8222-222222222222';
+    await database.query(`
+      INSERT INTO orders (id, customer_name, customer_email, customer_phone, delivery_address, items,
+        subtotal_cents, delivery_fee_cents, total_cents, payment_status, billplz_collection_id)
+      VALUES ($1, 'Test', 'test@example.invalid', '0123456789', '123 Test Street', $2::jsonb,
+        0, 800, 800, 'pending', 'test-collection')
+    `, [invalidOrderId, JSON.stringify([{ id: 'ori', name: 'Ori', quantity: 0, priceCents: 1200, lineTotalCents: 0 }])]);
+    await assert.rejects(database.query(schema));
+    const columns = await database.query(`SELECT column_name FROM information_schema.columns
+      WHERE table_name = 'orders' AND column_name = 'payment_method'`);
+    assert.equal(columns.rows.length, 0);
+    await database.query('DELETE FROM orders WHERE id = $1', [invalidOrderId]);
+
+    await database.query(schema);
+    const migrated = await database.query('SELECT payment_method, billplz_collection_id FROM orders WHERE id = $1', [orderId]);
+    assert.deepEqual(migrated.rows, [{ payment_method: 'billplz', billplz_collection_id: 'test-collection' }]);
     await database.exec('ALTER TABLE email_jobs DROP CONSTRAINT email_jobs_operator_only_pending_check');
     await database.query(`INSERT INTO email_jobs (order_id, kind) VALUES ($1, 'order_confirmation'), ($1, 'payment_confirmation')`, [orderId]);
-    await database.exec(schema);
+    await database.query(schema);
     const jobs = await database.query('SELECT kind, status, last_error FROM email_jobs ORDER BY kind');
     assert.deepEqual(jobs.rows, [
       { kind: 'order_confirmation', status: 'cancelled', last_error: 'customer_email_disabled' },

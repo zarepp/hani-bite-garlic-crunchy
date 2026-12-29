@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { ArrowRight, Check, LogIn, Minus, PackageCheck, Plus, ShoppingBag, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, LogIn, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import { getFirebaseAuth, isFirebaseConfigured } from './firebase-auth';
+import PaymentSuccess from './PaymentSuccess';
 import { deliveryFeeCents, products } from '../lib/catalog';
+import { cashOnDeliveryStorageKey, checkoutStorageKey } from '../lib/checkout-storage';
+import { cashOnDeliveryMethod, isValidOrderId } from '../lib/order';
 import oriImage from './assets/images/cheese.png';
 import cheeseImage from './assets/images/tomato.png';
 import saltedEggImage from './assets/images/basil.png';
@@ -22,7 +25,9 @@ const flavors = products.map((product) => ({
 }));
 
 const deliveryFee = deliveryFeeCents / 100;
-const checkoutStorageKey = 'hani-bite-pending-checkout';
+// Hides the "Log masuk" buttons until account features are finished.
+const isLoginEnabled = false;
+const codMethod = { code: cashOnDeliveryMethod, name: 'Tunai semasa penghantaran (COD)', active: true, gateways: [] };
 const formatPrice = new Intl.NumberFormat('ms-MY', {
   style: 'currency',
   currency: 'MYR',
@@ -100,10 +105,15 @@ export default function Storefront() {
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
   const [isAuthBusy, setIsAuthBusy] = useState(false);
   const [checkoutAvailable, setCheckoutAvailable] = useState(false);
+  const [paymentMethods, setPaymentMethods] = useState([]);
+  const [onlineUnavailable, setOnlineUnavailable] = useState(false);
+  const [selectedMethodCode, setSelectedMethodCode] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [isOrderBusy, setIsOrderBusy] = useState(false);
   const [pendingOrderId, setPendingOrderId] = useState(null);
   const [completedOrderId, setCompletedOrderId] = useState(null);
+  const [completedCashOnDelivery, setCompletedCashOnDelivery] = useState(false);
+  const [codAttempt, setCodAttempt] = useState(null);
   const [paymentNotice, setPaymentNotice] = useState('');
   const authRef = useRef(null);
   const orderBusyRef = useRef(false);
@@ -112,13 +122,24 @@ export default function Storefront() {
     .map((flavor) => ({ ...flavor, quantity: quantities[flavor.id] }));
   const itemCount = cartItems.reduce((total, item) => total + item.quantity, 0);
   const subtotal = cartItems.reduce((total, item) => total + item.price * item.quantity, 0);
+  const fpxMethod = paymentMethods.find((method) => method.code === 'fpx');
+  const checkoutMethods = [
+    { code: 'fpx', name: 'FPX', active: fpxMethod?.active ?? false, gateways: fpxMethod?.gateways ?? [] },
+    codMethod,
+  ];
+  const isCashOnDelivery = selectedMethodCode === cashOnDeliveryMethod;
 
   useEffect(() => {
     const controller = new AbortController();
     async function checkCheckout() {
       try {
         const response = await fetch('/api/checkout', { signal: controller.signal, cache: 'no-store' });
-        setCheckoutAvailable(response.ok);
+        if (!response.ok) throw new Error('checkout_unavailable');
+        const data = await response.json();
+        if (!Array.isArray(data.methods) || typeof data.available !== 'boolean') throw new Error('gateways_unavailable');
+        setPaymentMethods(data.methods);
+        setOnlineUnavailable(Boolean(data.onlineUnavailable));
+        setCheckoutAvailable(data.available);
       } catch (error) {
         if (error.name !== 'AbortError') {
           console.error('Checkout availability check failed:', error);
@@ -128,6 +149,22 @@ export default function Storefront() {
     }
     checkCheckout();
     return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(cashOnDeliveryStorageKey);
+      if (saved) {
+        setCodAttempt(saved);
+        setSelectedMethodCode(cashOnDeliveryMethod);
+        setPaymentNotice(`Pesanan COD mungkin telah diterima (rujukan ${saved}). Masukkan semula maklumat yang sama dan cuba lagi, atau hubungi kedai sebelum membuat pesanan lain.`);
+        setIsCartOpen(true);
+      }
+    } catch (error) {
+      console.error('Could not restore COD attempt:', error);
+      setPaymentNotice('Pesanan COD terdahulu tidak dapat disemak. Hubungi kedai sebelum membuat pesanan lain.');
+      setIsCartOpen(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -186,6 +223,7 @@ export default function Storefront() {
           if (data.status === 'succeeded') {
             setQuantities({});
             setPaymentNotice('');
+            setCompletedCashOnDelivery(false);
             setCompletedOrderId(pendingOrderId);
           } else {
             setPaymentNotice('Bayaran tidak berjaya. Troli anda tersedia untuk dicuba semula.');
@@ -335,7 +373,7 @@ export default function Storefront() {
 
   function addToCart(id) {
     if (!pendingOrderId && !isOrderBusy) {
-      setPaymentNotice('');
+      if (!codAttempt) setPaymentNotice('');
       setCompletedOrderId(null);
       updateQuantity(id, 1);
     }
@@ -349,8 +387,18 @@ export default function Storefront() {
     orderBusyRef.current = true;
     setIsOrderBusy(true);
     setCheckoutError('');
+    let requestId;
     try {
       const items = cartItems.map(({ id, quantity }) => ({ id, quantity }));
+      if (isCashOnDelivery) {
+        requestId = sessionStorage.getItem(cashOnDeliveryStorageKey) || crypto.randomUUID();
+        if (!isValidOrderId(requestId)) throw new Error('invalid_cod_attempt');
+        sessionStorage.setItem(cashOnDeliveryStorageKey, requestId);
+        setCodAttempt(requestId);
+      } else if (sessionStorage.getItem(cashOnDeliveryStorageKey)) {
+        setCheckoutError('Selesaikan pesanan COD terdahulu atau hubungi kedai sebelum membuat pesanan lain.');
+        return;
+      }
       const response = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -362,25 +410,52 @@ export default function Storefront() {
             address: formData.get('address'),
           },
           items,
+          methodCode: selectedMethodCode,
+          requestId,
+          gatewayCode: isCashOnDelivery ? null : formData.get('gatewayCode'),
         }),
       });
       if (!response.ok) {
         const result = await response.json();
-        setCheckoutError(result.error === 'invalid_order'
+        setCheckoutError(result.error === 'order_conflict'
+          ? `Maklumat tidak sepadan dengan percubaan COD terdahulu. Hubungi kedai dengan rujukan ${requestId}.`
+          : result.error === 'order_creation_uncertain'
+            ? `Pesanan mungkin diterima. Cuba lagi dengan maklumat yang sama atau hubungi kedai dengan rujukan ${requestId}.`
+          : result.error === 'invalid_order'
           ? 'Semak maklumat penghantaran dan item dalam troli.'
+          : result.error === 'invalid_gateway'
+            ? 'Kaedah pembayaran tidak tersedia. Pilih kaedah lain atau hubungi kedai.'
           : result.error === 'bill_creation_uncertain'
             ? 'Bil mungkin telah dibuat. Hubungi kedai sebelum mencuba lagi.'
-            : 'Bil tidak dapat disediakan. Cuba lagi atau hubungi kedai.');
+            : isCashOnDelivery
+              ? `Pesanan tidak dapat disahkan. Cuba lagi dengan maklumat yang sama atau hubungi kedai dengan rujukan ${requestId}.`
+              : 'Bil tidak dapat disediakan. Cuba lagi atau hubungi kedai.');
         return;
       }
       const result = await response.json();
+      if (isCashOnDelivery) {
+        if (result.orderId !== requestId || result.paymentMethod !== 'cash_on_delivery') throw new Error('invalid_cod_response');
+        sessionStorage.removeItem(cashOnDeliveryStorageKey);
+        setCodAttempt(null);
+        setPaymentNotice('');
+        setQuantities({});
+        setCompletedCashOnDelivery(true);
+        setCompletedOrderId(result.orderId);
+        return;
+      }
       setPendingOrderId(result.orderId);
       sessionStorage.setItem(checkoutStorageKey, JSON.stringify({ orderId: result.orderId, items }));
       window.location.assign(result.billUrl);
     } catch (error) {
       console.error('Checkout failed:', error);
-      setCheckoutError('Bil tidak dapat dibuka. Hubungi kedai sebelum mencuba lagi.');
-      setPaymentNotice('Jika bil telah dibuat, jangan buat bayaran lain sebelum menghubungi kedai.');
+      if (isCashOnDelivery) {
+        setCheckoutError(requestId
+          ? `Pesanan mungkin telah diterima. Cuba lagi dengan maklumat yang sama atau hubungi kedai dengan rujukan ${requestId}.`
+          : 'Pesanan tidak dapat disediakan. Hubungi kedai sebelum mencuba lagi.');
+      } else {
+        setCheckoutError('Bil tidak dapat dibuka. Hubungi kedai sebelum mencuba lagi.');
+        setPaymentNotice('Jika bil telah dibuat, jangan buat bayaran lain sebelum menghubungi kedai.');
+      }
     } finally {
       orderBusyRef.current = false;
       setIsOrderBusy(false);
@@ -396,10 +471,12 @@ export default function Storefront() {
         <nav className="shop-nav" aria-label="Navigasi utama">
           <a href="#flavors">Pilih perisa</a>
         </nav>
-        <button className="login-trigger" type="button" onClick={() => openLogin(false)}>
-          <LogIn size={17} aria-hidden="true" />
-          <span>{currentUser ? 'Akaun' : 'Log masuk'}</span>
-        </button>
+        {isLoginEnabled && (
+          <button className="login-trigger" type="button" onClick={() => openLogin(false)}>
+            <LogIn size={17} aria-hidden="true" />
+            <span>{currentUser ? 'Akaun' : 'Log masuk'}</span>
+          </button>
+        )}
         <button
           className="cart-trigger"
           type="button"
@@ -494,7 +571,7 @@ export default function Storefront() {
                 <h2 id="panel-title">{isLoginOpen ? 'Log masuk' : completedOrderId ? 'Pesanan anda' : 'Troli anda'}</h2>
               </div>
               <div className="cart-heading-actions">
-                {!isLoginOpen && !completedOrderId && (
+                {isLoginEnabled && !isLoginOpen && !completedOrderId && (
                   <button className="drawer-login" type="button" onClick={() => openLogin(true)}>
                     <LogIn size={15} aria-hidden="true" />
                     <span>{currentUser ? 'Akaun' : 'Log masuk'}</span>
@@ -569,39 +646,11 @@ export default function Storefront() {
                 </section>
               )
             ) : completedOrderId ? (
-              <section className="payment-success">
-                <div className="payment-success-art" aria-hidden="true">
-                  <Sparkles className="payment-success-sparkle payment-success-sparkle-left" size={23} />
-                  <span className="payment-success-check"><Check size={38} strokeWidth={2.8} /></span>
-                  <Sparkles className="payment-success-sparkle payment-success-sparkle-right" size={19} />
-                </div>
-                <div className="payment-success-copy" role="status" aria-live="polite">
-                  <p className="payment-success-eyebrow">PEMBAYARAN DISAHKAN</p>
-                  <h3>Terima kasih!<br />Pesanan anda diterima.</h3>
-                  <p>Bayaran anda berjaya. Tak sabar nak berkongsi kerangupan Hani Bite dengan anda!</p>
-                  <div className="payment-success-reference">
-                    <span>RUJUKAN RINGKAS</span>
-                    <strong>{completedOrderId.slice(0, 5).toUpperCase()}</strong>
-                  </div>
-                </div>
-                <details className="payment-success-reference-full">
-                  <summary>Lihat rujukan penuh</summary>
-                  <p>{completedOrderId}</p>
-                </details>
-                <div className="payment-success-next">
-                  <span className="payment-success-next-icon"><PackageCheck size={21} aria-hidden="true" /></span>
-                  <div>
-                    <strong>Apa yang seterusnya?</strong>
-                    <p>Pasukan kami akan memproses pesanan anda. Simpan rujukan penuh jika anda perlu menghubungi kami.</p>
-                  </div>
-                </div>
-                <button className="checkout-button payment-success-button" type="button" onClick={() => {
+              <PaymentSuccess orderId={completedOrderId} cashOnDelivery={completedCashOnDelivery} onContinue={() => {
                   setCompletedOrderId(null);
+                  setCompletedCashOnDelivery(false);
                   setIsCartOpen(false);
-                }}>
-                  Teruskan membeli-belah <ArrowRight size={17} aria-hidden="true" />
-                </button>
-              </section>
+                }} />
             ) : itemCount === 0 ? (
               <section className="empty-cart">
                 <ShoppingBag size={34} aria-hidden="true" />
@@ -644,18 +693,66 @@ export default function Storefront() {
                   <input id="customer-phone" name="phone" type="tel" autoComplete="tel" pattern="[+]?[0-9]{8,15}" required />
                   <label htmlFor="customer-address">Alamat penghantaran</label>
                   <textarea id="customer-address" name="address" autoComplete="street-address" rows={3} minLength={8} maxLength={500} required />
+                  <section className="payment-section" aria-labelledby="payment-methods-title">
+                    <fieldset className="payment-methods">
+                      <legend id="payment-methods-title"><h3>Kaedah pembayaran</h3></legend>
+                      {checkoutMethods.map((method) => {
+                        const unavailable = !method.active || (method.code !== cashOnDeliveryMethod && method.gateways.length === 0);
+                        const disabled = unavailable || isOrderBusy || Boolean(pendingOrderId)
+                          || (Boolean(codAttempt) && method.code !== cashOnDeliveryMethod);
+                        const expanded = method.code === 'fpx' && selectedMethodCode === 'fpx';
+                        return (
+                          <div key={method.code} className={method.code === 'fpx' ? 'fpx-accordion' : undefined}>
+                            <div className={`payment-method-row${method.code === 'fpx' ? ' has-toggle' : ''}${expanded ? ' is-expanded' : ''}`}>
+                              <label className={`payment-method-option${selectedMethodCode === method.code ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}`}>
+                                <span className="payment-method-check">
+                                  <input type="checkbox" name="methodCode" value={method.code} checked={selectedMethodCode === method.code}
+                                    onChange={(event) => setSelectedMethodCode(event.target.checked ? method.code : '')}
+                                    disabled={disabled} />
+                                  <Check size={14} strokeWidth={3} aria-hidden="true" />
+                                </span>
+                                <span>{method.name}{unavailable && ' (tidak tersedia)'}</span>
+                              </label>
+                              {method.code === 'fpx' && (
+                                <button className="payment-method-toggle" type="button" aria-expanded={expanded}
+                                  aria-controls="fpx-banks" aria-label={expanded ? 'Tutup pilihan bank FPX' : 'Buka pilihan bank FPX'}
+                                  disabled={disabled} onClick={() => setSelectedMethodCode(expanded ? '' : 'fpx')}>
+                                  <ChevronDown size={18} aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                            {method.code === 'fpx' && <div id="fpx-banks" className={`fpx-panel${expanded ? ' is-open' : ''}`} inert={!expanded}>
+                              <div>
+                                {/* Remounting on toggle clears the chosen bank; disabled keeps hidden radios out of form validation. */}
+                                <fieldset className="fpx-banks" aria-label="Pilih bank" key={expanded ? 'open' : 'closed'} disabled={!expanded}>
+                                  {method.gateways.map((gateway) => (
+                                    <label className="fpx-bank-option" key={gateway.code}>
+                                      <input type="radio" name="gatewayCode" value={gateway.code} required
+                                        disabled={isOrderBusy || Boolean(pendingOrderId)} />
+                                      <span>{gateway.name}</span>
+                                    </label>
+                                  ))}
+                                </fieldset>
+                              </div>
+                            </div>}
+                          </div>
+                        );
+                      })}
+                    </fieldset>
+                    {onlineUnavailable && <p className="checkout-note" role="status">Pembayaran dalam talian tidak tersedia buat masa ini. COD masih boleh dipilih.</p>}
+                  </section>
                   <div className="order-summary">
                     <div><span>Subtotal ({itemCount} item)</span><strong>{formatPrice(subtotal)}</strong></div>
                     <div><span>Penghantaran</span><strong>{formatPrice(deliveryFee)}</strong></div>
                     <div className="order-total"><span>Jumlah</span><strong>{formatPrice(subtotal + deliveryFee)}</strong></div>
                   </div>
                   {checkoutError && <p className="login-error" role="alert">{checkoutError}</p>}
-                  <button className="checkout-button" type="submit" disabled={!checkoutAvailable || isOrderBusy || Boolean(pendingOrderId)}>
-                    {isOrderBusy ? 'Membuka Billplz...' : 'Bayar dengan FPX'}
+                  <button className="checkout-button" type="submit" disabled={!checkoutAvailable || !selectedMethodCode || isOrderBusy || Boolean(pendingOrderId)}>
+                    {isOrderBusy ? (isCashOnDelivery ? 'Menghantar pesanan...' : 'Membuka Billplz...') : isCashOnDelivery ? 'Hantar Pesanan' : 'Bayar'}
                   </button>
                   <p className="checkout-note">
                     {checkoutAvailable
-                      ? 'Pembayaran diproses pada halaman selamat Billplz.'
+                      ? isCashOnDelivery ? 'Bayar tunai semasa penghantaran.' : 'Anda akan dibawa ke penyedia pembayaran melalui Billplz.'
                       : 'Pesanan dan pembayaran belum tersedia. Sila cuba lagi kemudian.'}
                   </p>
                 </form>

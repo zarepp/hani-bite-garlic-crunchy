@@ -6,7 +6,7 @@ Next.js storefront cart with Billplz checkout and PostgreSQL order storage when 
 
 ## Goal
 
-Let a customer select garlic crunch flavors, enter delivery information, and pay through Billplz.
+Let a customer select garlic crunch flavors, enter delivery information, and pay through Billplz or cash on delivery (COD).
 
 ## Scope and constraints
 
@@ -14,7 +14,7 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 - Product and cart behavior live in `src/Storefront.jsx`.
 - Firebase is used only for authentication; orders are stored in PostgreSQL.
 - Guests and signed-in visitors can both check out.
-- Checkout is unavailable without valid server configuration, a reachable database, and a storefront opened from the configured public origin.
+- Checkout requires valid server configuration, a reachable database with the current schema, and a storefront opened from the configured public origin. Online payment also requires an enabled method and matching active Billplz gateway; COD remains available when gateway retrieval fails.
 
 ## Acceptance criteria
 
@@ -22,12 +22,13 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 2. The cart shows only flavors with a positive quantity. Quantity controls add or remove one jar, up to 50 jars per flavor; removing the final jar removes that flavor from the cart.
 3. The displayed item count is the sum of jar quantities. Subtotal uses MYR 12 per jar and a flat MYR 8 delivery fee for non-empty carts.
 4. An empty cart displays its empty state and does not show a delivery fee or checkout form.
-5. A non-empty cart collects a name, valid email, phone number, and delivery address. The server validates these details and the selected items before accepting an order.
+5. A non-empty cart collects a name, valid email, phone number, delivery address, and exactly one payment method: FPX or COD. FPX is shown as unavailable when it is disabled, missing, or has no active matching gateway, except that on the Billplz sandbox a collection without an FPX method offers the `billplz` test simulator under FPX. Selecting FPX expands its bank list; exactly one bank is required. Unticking the selected method or collapsing the list clears the selection, and selecting COD closes the list. The order button is disabled while no payment method is selected. The server validates these details and the selected items before accepting an order.
 6. The cart can be closed using its close control, by clicking the overlay, or with Escape.
-7. The server validates items and calculates prices independently of the browser, records the order and its related items atomically, then creates a Billplz bill and redirects to its hosted page.
+7. The server obtains collection payment methods and available gateways from Billplz, matching a gateway category to the collection method code and caching successful results for at most one hour per server instance. It validates the enabled method and matching active gateway before creating an order, independently calculates prices, and records the order and its related items atomically. It creates a Billplz bill with `reference_1_label=Bank Code` and the selected gateway code in `reference_1`, then redirects to the returned bill URL with `auto_submit=true`. Billplz may fall back to its payment-selection page if the gateway becomes unavailable or is not enabled. Retrieval failures and invalid selections must not create orders or bills.
 8. A payment is marked successful only after a validated Billplz callback matches the stored bill, collection, and amount. Repeated callbacks do not downgrade a successful payment. A signed unsuccessful callback marks the order failed only when its transaction status is `failed`; other unpaid callbacks leave the status unchanged.
-9. After returning from Billplz, the cart is restored from session storage while the app checks the stored payment status. Unconfirmed payments must not be presented as successful or retried automatically. A confirmed success clears the cart and displays a five-character short reference, the full order ID on request, and a way to continue shopping; a confirmed failure leaves the cart available for retry. The short reference is not guaranteed unique.
+9. After returning from Billplz, a dedicated result page checks the stored payment status rather than trusting redirect parameters. Unconfirmed payments must not be presented as successful or retried automatically. A confirmed success clears the matching saved cart and displays a five-character short reference, the full order ID on request, and a way to continue shopping; a confirmed failure keeps the cart available for retry. The short reference is not guaranteed unique. Older return URLs continue to use the storefront flow.
 10. Payment status is stored on `orders.payment_status`, not on `order_items`. The status endpoint returns the stored status for a valid order ID.
+11. COD changes the action to **Hantar Pesanan**. The server stores the order and items atomically with `payment_method = 'cash_on_delivery'` and `payment_status = 'pending'`, without creating a Billplz bill or a paid-order email. Confirmation explicitly states that payment is due on delivery. A session-scoped request ID makes retries of the same order idempotent; if the response is uncertain, customers must retry with identical details or contact the operator with the reference before placing another order. COD orders require manual operator monitoring in the database.
 
 ## Out of scope
 

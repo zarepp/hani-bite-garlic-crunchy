@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabase } from '../../../lib/db.js';
-import { billplzMobile, validateOrder } from '../../../lib/order.js';
+import { billplzMobile, cashOnDeliveryMethod, isValidOrderId, validateOrder } from '../../../lib/order.js';
 import { getPaymentConfig, matchesPublicHost } from '../../../lib/payment-config.js';
+import { getPaymentMethods } from '../../../lib/billplz-gateways.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,10 +16,20 @@ export async function GET(request) {
     const config = getPaymentConfig();
     if (!matchesPublicHost(request, config.publicOrigin)) return unavailable();
     const sql = getDatabase(config.databaseUrl);
-    await sql`SELECT orders.id, orders.payment_status, orders.billplz_bill_id, order_items.order_id, email_jobs.id
+    await sql`SELECT orders.id, orders.payment_status, orders.payment_method, orders.billplz_bill_id, order_items.order_id, email_jobs.id
       FROM orders LEFT JOIN order_items ON order_items.order_id = orders.id
       LEFT JOIN email_jobs ON email_jobs.order_id = orders.id LIMIT 0`;
-    return Response.json({ available: true }, { headers: { 'Cache-Control': 'no-store' } });
+    let methods;
+    let onlineUnavailable = false;
+    try {
+      methods = await getPaymentMethods(config);
+    } catch (error) {
+      console.error('Payment gateways unavailable:', error.code || error.message);
+      methods = [];
+      onlineUnavailable = true;
+    }
+    return Response.json({ available: true, methods: methods.filter((method) => method.code !== cashOnDeliveryMethod),
+      onlineUnavailable }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Checkout unavailable:', error.code || error.message);
     return unavailable();
@@ -47,38 +58,86 @@ export async function POST(request) {
   }
 
   let order;
+  let methodCode;
+  let gatewayCode;
+  let requestId;
   try {
     if (Number(request.headers.get('content-length')) > 8192) throw new Error('invalid_order');
     const text = await request.text();
     if (text.length > 8192) throw new Error('invalid_order');
-    order = validateOrder(JSON.parse(text));
+    const data = JSON.parse(text);
+    order = validateOrder(data);
+    methodCode = data.methodCode;
+    gatewayCode = data.gatewayCode;
+    requestId = data.requestId;
+    if (typeof methodCode !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(methodCode)
+      || (methodCode === cashOnDeliveryMethod
+        ? !isValidOrderId(requestId) || gatewayCode != null
+        : typeof gatewayCode !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(gatewayCode))) {
+      return Response.json({ error: 'invalid_gateway' }, { status: 400 });
+    }
   } catch {
     return Response.json({ error: 'invalid_order' }, { status: 400 });
   }
 
-  const orderId = randomUUID();
+  const isCashOnDelivery = methodCode === cashOnDeliveryMethod;
+  if (!isCashOnDelivery) {
+    try {
+      const methods = await getPaymentMethods(config);
+      if (!methods.some((method) => method.code === methodCode && method.active
+        && method.gateways.some((gateway) => gateway.code === gatewayCode))) {
+        return Response.json({ error: 'invalid_gateway' }, { status: 400 });
+      }
+    } catch (error) {
+      console.error('Payment gateways unavailable:', error.code || error.message);
+      return unavailable();
+    }
+  }
+
+  const orderId = isCashOnDelivery ? requestId : randomUUID();
   try {
-    await sql.begin(async (transaction) => {
-      await transaction`
+    const saved = await sql.begin(async (transaction) => {
+      const [inserted] = await transaction`
         INSERT INTO orders (
           id, customer_name, customer_email, customer_phone, delivery_address, items,
-          subtotal_cents, delivery_fee_cents, total_cents, payment_status, billplz_collection_id
+          subtotal_cents, delivery_fee_cents, total_cents, payment_status, payment_method, billplz_collection_id
         ) VALUES (
           ${orderId}, ${order.customer.name}, ${order.customer.email}, ${order.customer.phone},
           ${order.customer.address}, ${transaction.json(order.items)}, ${order.subtotalCents},
-          ${order.deliveryFeeCents}, ${order.totalCents}, 'creating', ${config.collectionId}
+          ${order.deliveryFeeCents}, ${order.totalCents}, ${isCashOnDelivery ? 'pending' : 'creating'},
+          ${isCashOnDelivery ? 'cash_on_delivery' : 'billplz'}, ${isCashOnDelivery ? null : config.collectionId}
         )
+        ON CONFLICT (id) DO NOTHING RETURNING id
       `;
+      if (!inserted) {
+        if (!isCashOnDelivery) throw new Error('order_id_conflict');
+        const [existing] = await transaction`
+          SELECT id FROM orders WHERE id = ${orderId} AND payment_method = 'cash_on_delivery'
+            AND customer_name = ${order.customer.name} AND customer_email = ${order.customer.email}
+            AND customer_phone = ${order.customer.phone} AND delivery_address = ${order.customer.address}
+            AND items = ${transaction.json(order.items)} AND subtotal_cents = ${order.subtotalCents}
+            AND delivery_fee_cents = ${order.deliveryFeeCents} AND total_cents = ${order.totalCents}
+        `;
+        return Boolean(existing);
+      }
       for (const item of order.items) {
         await transaction`
           INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price_cents, line_total_cents)
           VALUES (${orderId}, ${item.id}, ${item.name}, ${item.quantity}, ${item.priceCents}, ${item.lineTotalCents})
         `;
       }
+      return true;
     });
+    if (!saved) return Response.json({ error: 'order_conflict' }, { status: 409 });
   } catch (error) {
     console.error('Order storage unavailable:', error.code || error.message);
-    return unavailable();
+    return isCashOnDelivery
+      ? Response.json({ error: 'order_creation_uncertain' }, { status: 503 })
+      : unavailable();
+  }
+
+  if (isCashOnDelivery) {
+    return Response.json({ orderId, paymentMethod: 'cash_on_delivery' }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   try {
@@ -90,10 +149,10 @@ export async function POST(request) {
       amount: String(order.totalCents),
       description: `Hani Bite order ${orderId}`,
       callback_url: `${config.publicOrigin}/api/billplz/callback`,
-      redirect_url: `${config.publicOrigin}/?checkout=return&order_id=${orderId}`,
+      redirect_url: `${config.publicOrigin}/payment/result?order_id=${orderId}`,
       deliver: 'false',
-      reference_1_label: 'Order ID',
-      reference_1: orderId,
+      reference_1_label: 'Bank Code',
+      reference_1: gatewayCode,
     });
     const response = await fetch(`${config.apiBase}/bills`, {
       method: 'POST',
@@ -119,6 +178,7 @@ export async function POST(request) {
       || billUrl.username || billUrl.password) {
       throw new Error('invalid_bill_response');
     }
+    billUrl.searchParams.set('auto_submit', 'true');
 
   } catch (error) {
     console.error('Checkout could not create a bill:', error.code || error.message);

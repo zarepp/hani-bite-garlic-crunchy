@@ -599,7 +599,8 @@ section {
 }
 
 .checkout-form input,
-.checkout-form textarea {
+.checkout-form textarea,
+.checkout-form select {
     width: 100%;
     box-sizing: border-box;
     min-height: 42px;
@@ -618,9 +619,224 @@ section {
 }
 
 .checkout-form input:focus,
-.checkout-form textarea:focus {
+.checkout-form textarea:focus,
+.checkout-form select:focus {
     outline: 2px solid #527760;
     outline-offset: 1px;
+}
+
+.payment-section {
+    display: grid;
+    gap: 9px;
+    margin-top: 12px;
+    padding: 20px 0 0;
+    border-top: 1px solid rgba(32, 54, 44, 0.14);
+    text-align: left;
+}
+
+.payment-methods {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.payment-methods legend {
+    margin-bottom: 9px;
+    padding: 0;
+}
+
+.payment-method-row {
+    position: relative;
+}
+
+.payment-method-row.has-toggle .payment-method-option {
+    padding-right: 52px;
+}
+
+.payment-method-toggle {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #394b40;
+    cursor: pointer;
+}
+
+.payment-method-toggle:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.payment-method-toggle:focus-visible {
+    outline: 2px solid #527760;
+    outline-offset: -2px;
+}
+
+.payment-method-row.is-expanded .payment-method-toggle svg {
+    transform: rotate(180deg);
+}
+
+.fpx-accordion {
+    overflow: hidden;
+    border: 1px solid #c8cec6;
+    border-radius: 8px;
+}
+
+/* Inset so the accordion's clipping does not hide the keyboard focus ring. */
+.checkout-form .fpx-accordion .payment-method-option:has(input:focus-visible) {
+    outline-offset: -2px;
+}
+
+.fpx-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition: grid-template-rows 0.6s ease, visibility 0.6s;
+}
+
+.fpx-panel.is-open {
+    grid-template-rows: 1fr;
+    visibility: visible;
+}
+
+.fpx-panel > div {
+    min-height: 0;
+    overflow: hidden;
+}
+
+.payment-method-toggle svg {
+    transition: transform 0.6s ease;
+}
+
+.checkout-form .payment-method-row.has-toggle .payment-method-option {
+    transition: border-radius 0.6s ease, background-color 0.6s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fpx-panel,
+    .payment-method-toggle svg,
+    .checkout-form .payment-method-row.has-toggle .payment-method-option {
+        transition: none;
+    }
+}
+
+.fpx-banks {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 0 0 8px 8px;
+    background: #fff;
+}
+
+.checkout-form .fpx-bank-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 4px;
+    cursor: pointer;
+}
+
+.checkout-form .fpx-bank-option input {
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    margin: 0;
+    padding: 0;
+    accent-color: #527760;
+    outline: none;
+}
+
+.checkout-form .fpx-bank-option:has(input:focus-visible) {
+    border-radius: 6px;
+    outline: 2px solid #527760;
+}
+
+.checkout-form .payment-method-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 12px;
+    border: 1px solid #c8cec6;
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+}
+
+.checkout-form .payment-method-option:not(.is-disabled):not(.is-selected):hover {
+    border-color: #527760;
+    background: #f4f8f3;
+}
+
+.checkout-form .payment-method-option.is-selected {
+    border-color: transparent;
+    background: #edf4ec;
+}
+
+.checkout-form .payment-method-option:has(input:focus-visible) {
+    outline: 2px solid #527760;
+    outline-offset: 2px;
+}
+
+.checkout-form .payment-method-row.has-toggle .payment-method-option {
+    border: 0;
+}
+
+.checkout-form .payment-method-row.is-expanded .payment-method-option {
+    border-radius: 8px 8px 0 0;
+}
+
+.checkout-form .payment-method-option.is-disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.payment-method-check {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+
+.checkout-form .payment-method-option input {
+    appearance: none;
+    width: 20px;
+    min-height: 20px;
+    margin: 0;
+    padding: 0;
+    border-radius: 3px;
+    cursor: inherit;
+    /* Keyboard focus is shown on the whole option instead. */
+    outline: none;
+}
+
+.checkout-form .payment-method-option input:checked {
+    background: #527760;
+    border-color: #527760;
+}
+
+.payment-method-check svg {
+    position: absolute;
+    inset: 3px;
+    color: #fff;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.payment-method-check input:checked + svg {
+    opacity: 1;
 }
 
 .order-summary {
@@ -670,6 +886,12 @@ section {
 
 .checkout-button:hover {
     background: #9f3d25;
+}
+
+.checkout-button:disabled {
+    opacity: 0.5;
+    background: #b94a2e;
+    cursor: not-allowed;
 }
 
 .checkout-note {
@@ -741,6 +963,7 @@ section {
     letter-spacing: 0.12em;
 }
 
+.payment-success-copy h1,
 .payment-success-copy h3 {
     margin: 0;
     color: #20362c;
@@ -837,7 +1060,9 @@ section {
 
 .payment-success-button {
     width: 100%;
+    box-sizing: border-box;
     margin-top: 22px;
+    text-decoration: none;
 }
 
 .empty-cart,
@@ -946,13 +1171,16 @@ section {
     place-items: center;
 }
 
-.payment-result-failed .payment-result-icon {
+.payment-result-failed .payment-result-icon,
+.payment-result-unavailable .payment-result-icon {
     border-color: rgba(165, 46, 32, 0.25);
     color: #a52e20;
 }
 
 .payment-result-cancelled .payment-result-icon,
-.payment-result-processing .payment-result-icon {
+.payment-result-processing .payment-result-icon,
+.payment-result-checking .payment-result-icon,
+.payment-result-unconfirmed .payment-result-icon {
     border-color: rgba(185, 74, 46, 0.3);
     color: #b94a2e;
 }
@@ -961,7 +1189,13 @@ section {
     margin: 0;
 }
 
-.payment-result-content h1 {
+.payment-result-copy {
+    display: grid;
+    justify-items: center;
+    gap: 16px;
+}
+
+.payment-result-copy h1 {
     margin: 0;
     font-size: 2.4rem;
 }
@@ -996,6 +1230,12 @@ section {
 
 .payment-result-actions .checkout-button,
 .payment-result-actions .guest-button {
+    width: 100%;
+    box-sizing: border-box;
+    text-decoration: none;
+}
+
+.payment-result-content .payment-success {
     width: 100%;
 }
 
