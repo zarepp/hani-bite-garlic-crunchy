@@ -34,8 +34,6 @@ The storefront, Firebase sign-in, and in-memory cart are available. Checkout use
 
 For local authentication testing, run the Firebase Authentication emulator on port 9099 and set `NEXT_PUBLIC_USE_FIREBASE_AUTH_EMULATOR=true` in `.env.local`. If the emulator uses a different address, set `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_URL` as well. Leave emulator mode unset or false for Vercel and normal Firebase Authentication. Emulator users are separate from live users.
 
-The old local `functions/` directory and ignored environment files may still contain previous Firebase/Billplz settings. They are retained to avoid deleting local work and secrets, are not used by the Next.js app, and are excluded from Vercel uploads. Do not commit credentials.
-
 ## Billplz checkout
 
 1. Provision a PostgreSQL database accessible from Vercel and apply [`db/schema.sql`](db/schema.sql), for example with `psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f db/schema.sql`. The file is one PostgreSQL `DO` statement for SQL editors that limit statements per execution; it still performs multiple database operations and does not avoid usage quotas. Use a database connection with TLS as recommended by your provider. For an existing installation, pause checkout while applying the script and deploying the updated app; the script backfills order items from existing order snapshots.
