@@ -45,9 +45,20 @@ The old local `functions/` directory and ignored environment files may still con
 
 Enable FPX for the Billplz collection. Customers choose FPX or COD in the cart; for FPX they also select a bank. The server matches gateway categories to collection method codes and caches successful Billplz responses for up to one hour per server instance. FPX is shown as unavailable if it is missing, disabled, or has no active matching gateway. The one exception is the sandbox: if the collection has no FPX method, the `billplz` method's test simulator (`BP-FKR01`) is offered under FPX. The server sends the gateway code when creating the bill and opens the returned URL with `auto_submit=true`. Billplz may show its payment-selection page if the gateway becomes unavailable or is not enabled.
 
-The server validates the cart and calculates prices, saves order and delivery details in PostgreSQL, creates a Billplz bill, and records the payment status only after a validated callback. Each `orders` row has related `order_items` rows; its `items` JSON retains the original checkout snapshot for compatibility. Prices and names are snapshots, not foreign keys to the app's catalog, and Firebase accounts are not stored in PostgreSQL. After returning from Billplz, a result page checks the stored status and shows a confirmation or failure; until the callback has been processed, payment remains unconfirmed. Checkout stays disabled if configuration or database access is missing; COD remains available if Billplz gateway retrieval fails. Orders can be viewed in the database; an order-management interface is not yet implemented. Set an appropriate retention and access policy for customer data before accepting real orders.
+The server validates the cart and calculates prices from the `product_prices` and `shop_settings` tables, saves order and delivery details in PostgreSQL, creates a Billplz bill, and records the payment status only after a validated callback. Each `orders` row has related `order_items` rows; its `items` JSON retains the original checkout snapshot for compatibility. Prices and names are snapshots, not foreign keys to the app's catalog, and Firebase accounts are not stored in PostgreSQL. After returning from Billplz, a result page checks the stored status and shows a confirmation or failure; until the callback has been processed, payment remains unconfirmed. Checkout stays disabled if configuration or database access is missing; COD remains available if Billplz gateway retrieval fails. Orders can be viewed in the database; an order-management interface is not yet implemented. Set an appropriate retention and access policy for customer data before accepting real orders.
 
 Customers may select cash on delivery (COD) instead. These orders have `payment_method = 'cash_on_delivery'`, `payment_status = 'pending'`, and no Billplz bill or paid-order email. The operator must monitor PostgreSQL for COD orders, for example `SELECT * FROM orders WHERE payment_method = 'cash_on_delivery' ORDER BY created_at DESC`, and arrange fulfillment and payment collection manually; there is no COD notification or management interface. If the customer receives an uncertain result, they should retry with the same details in the same browser session or contact the operator with the displayed reference before creating another order. Apply the updated schema before deploying this version; existing orders are backfilled as `billplz`.
+
+## Prices and delivery fee
+
+Both are stored in sen (`1200` = RM 12.00). Edit them in the database; the page shows the new values on the next load, with no redeploy:
+
+```sql
+UPDATE product_prices SET price_cents = 1500, updated_at = now() WHERE product_id = 'ori'; -- or 'cheese', 'salted-egg'
+UPDATE shop_settings SET delivery_fee_cents = 1000, updated_at = now();
+```
+
+Re-running `db/schema.sql` keeps edited values. Product names, images, and descriptions remain in the code. Apply the schema before deploying, otherwise prices show as unavailable and checkout is disabled. Past orders keep the amounts they were placed with.
 
 ## Operator order emails
 

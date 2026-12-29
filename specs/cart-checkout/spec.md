@@ -10,7 +10,7 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 
 ## Scope and constraints
 
-- Ori, Cheese, and Salted Egg are MYR 12 per jar, with a flat MYR 8 delivery fee for non-empty carts.
+- Ori, Cheese, and Salted Egg unit prices and the flat delivery fee for non-empty carts are read from the database (`product_prices` and `shop_settings`, in sen). The initial values are MYR 12 per jar and MYR 8 delivery.
 - Product and cart behavior live in `src/Storefront.jsx`.
 - Firebase is used only for authentication; orders are stored in PostgreSQL.
 - Guests and signed-in visitors can both check out.
@@ -20,7 +20,7 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 
 1. Selecting a flavor adds one jar and opens the cart drawer.
 2. The cart shows only flavors with a positive quantity. Quantity controls add or remove one jar, up to 50 jars per flavor; removing the final jar removes that flavor from the cart.
-3. The displayed item count is the sum of jar quantities. Subtotal uses MYR 12 per jar and a flat MYR 8 delivery fee for non-empty carts.
+3. The displayed item count is the sum of jar quantities. Subtotal and delivery fee use the database values. If they cannot be loaded, prices show as unavailable and checkout is disabled. If they change before submission, the server rejects the order with `price_changed` and the page shows the new amounts for the customer to confirm.
 4. An empty cart displays its empty state and does not show a delivery fee or checkout form.
 5. A non-empty cart collects a name, valid email, phone number, delivery address, and exactly one payment method: FPX or COD. FPX is shown as unavailable when it is disabled, missing, or has no active matching gateway, except that on the Billplz sandbox a collection without an FPX method offers the `billplz` test simulator under FPX. Selecting FPX expands its bank list; exactly one bank is required. Unticking the selected method or collapsing the list clears the selection, and selecting COD closes the list. The order button is disabled while no payment method is selected. The server validates these details and the selected items before accepting an order.
 6. The cart can be closed using its close control, by clicking the overlay, or with Escape.

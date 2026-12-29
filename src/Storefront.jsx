@@ -5,7 +5,8 @@ import { GoogleAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged,
 import { ArrowRight, Check, ChevronDown, LogIn, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import { getFirebaseAuth, isFirebaseConfigured } from './firebase-auth';
 import PaymentSuccess from './PaymentSuccess';
-import { deliveryFeeCents, products } from '../lib/catalog';
+import { useRouter } from 'next/navigation';
+import { products } from '../lib/catalog';
 import { cashOnDeliveryStorageKey, checkoutStorageKey } from '../lib/checkout-storage';
 import { cashOnDeliveryMethod, isValidOrderId } from '../lib/order';
 import oriImage from './assets/images/cheese.png';
@@ -21,17 +22,16 @@ const productDetails = {
 const flavors = products.map((product) => ({
   ...product,
   ...productDetails[product.id],
-  price: product.priceCents / 100,
 }));
 
-const deliveryFee = deliveryFeeCents / 100;
 // Hides the "Log masuk" buttons until account features are finished.
 const isLoginEnabled = false;
 const codMethod = { code: cashOnDeliveryMethod, name: 'Tunai semasa penghantaran (COD)', active: true, gateways: [] };
-const formatPrice = new Intl.NumberFormat('ms-MY', {
+const priceFormat = new Intl.NumberFormat('ms-MY', {
   style: 'currency',
   currency: 'MYR',
-}).format;
+});
+const formatPrice = (cents) => (Number.isFinite(cents) ? priceFormat.format(cents / 100) : '—');
 
 function getAuthErrorMessage(error) {
   const messages = {
@@ -92,8 +92,9 @@ function useParallax() {
   }, []);
 }
 
-export default function Storefront() {
+export default function Storefront({ pricing }) {
   useParallax();
+  const router = useRouter();
   const [quantities, setQuantities] = useState({});
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
@@ -119,9 +120,11 @@ export default function Storefront() {
   const orderBusyRef = useRef(false);
   const cartItems = flavors
     .filter((flavor) => quantities[flavor.id] > 0)
-    .map((flavor) => ({ ...flavor, quantity: quantities[flavor.id] }));
+    .map((flavor) => ({ ...flavor, priceCents: pricing?.prices[flavor.id], quantity: quantities[flavor.id] }));
   const itemCount = cartItems.reduce((total, item) => total + item.quantity, 0);
-  const subtotal = cartItems.reduce((total, item) => total + item.price * item.quantity, 0);
+  const subtotalCents = cartItems.reduce((total, item) => total + item.priceCents * item.quantity, 0);
+  const deliveryFeeCents = pricing?.deliveryFeeCents;
+  const totalCents = subtotalCents + deliveryFeeCents;
   const fpxMethod = paymentMethods.find((method) => method.code === 'fpx');
   const checkoutMethods = [
     { code: 'fpx', name: 'FPX', active: fpxMethod?.active ?? false, gateways: fpxMethod?.gateways ?? [] },
@@ -382,15 +385,17 @@ export default function Storefront() {
 
   async function submitOrder(event) {
     event.preventDefault();
-    if (!checkoutAvailable || pendingOrderId || orderBusyRef.current) return;
+    if (!checkoutAvailable || !pricing || pendingOrderId || orderBusyRef.current) return;
     const formData = new FormData(event.currentTarget);
     orderBusyRef.current = true;
     setIsOrderBusy(true);
     setCheckoutError('');
     let requestId;
+    let isNewCodAttempt = false;
     try {
       const items = cartItems.map(({ id, quantity }) => ({ id, quantity }));
       if (isCashOnDelivery) {
+        isNewCodAttempt = !sessionStorage.getItem(cashOnDeliveryStorageKey);
         requestId = sessionStorage.getItem(cashOnDeliveryStorageKey) || crypto.randomUUID();
         if (!isValidOrderId(requestId)) throw new Error('invalid_cod_attempt');
         sessionStorage.setItem(cashOnDeliveryStorageKey, requestId);
@@ -410,6 +415,7 @@ export default function Storefront() {
             address: formData.get('address'),
           },
           items,
+          totalCents,
           methodCode: selectedMethodCode,
           requestId,
           gatewayCode: isCashOnDelivery ? null : formData.get('gatewayCode'),
@@ -417,6 +423,16 @@ export default function Storefront() {
       });
       if (!response.ok) {
         const result = await response.json();
+        if (result.error === 'price_changed') {
+          // A rejected first attempt created no order, so it must not block other payment methods.
+          if (isNewCodAttempt) {
+            sessionStorage.removeItem(cashOnDeliveryStorageKey);
+            setCodAttempt(null);
+          }
+          router.refresh();
+          setCheckoutError('Harga telah dikemas kini. Semak jumlah baharu dan cuba lagi.');
+          return;
+        }
         setCheckoutError(result.error === 'order_conflict'
           ? `Maklumat tidak sepadan dengan percubaan COD terdahulu. Hubungi kedai dengan rujukan ${requestId}.`
           : result.error === 'order_creation_uncertain'
@@ -525,7 +541,7 @@ export default function Storefront() {
                       <h3>{flavor.name}</h3>
                       <p>{flavor.description}</p>
                       <div className="ingredient-actions">
-                        <span className="ingredient-price">{formatPrice(flavor.price)}</span>
+                        <span className="ingredient-price">{formatPrice(pricing?.prices[flavor.id])}</span>
                         <button className="add-to-cart" type="button" onClick={() => addToCart(flavor.id)}>
                           <Plus size={16} aria-hidden="true" />
                           <span>Tambah ke troli</span>
@@ -668,7 +684,7 @@ export default function Storefront() {
                       <img src={item.image.src} alt="" />
                       <div className="cart-item-info">
                         <h3>{item.name}</h3>
-                        <p>{formatPrice(item.price)} / balang</p>
+                        <p>{formatPrice(item.priceCents)} / balang</p>
                         <div className="quantity-control" aria-label={`Kuantiti ${item.name}`}>
                           <button type="button" onClick={() => updateQuantity(item.id, -1)} aria-label={`Kurangkan ${item.name}`} disabled={Boolean(pendingOrderId) || isOrderBusy}>
                             <Minus size={14} aria-hidden="true" />
@@ -679,7 +695,7 @@ export default function Storefront() {
                           </button>
                         </div>
                       </div>
-                      <strong>{formatPrice(item.price * item.quantity)}</strong>
+                      <strong>{formatPrice(item.priceCents * item.quantity)}</strong>
                     </article>
                   ))}
                 </div>
@@ -742,9 +758,9 @@ export default function Storefront() {
                     {onlineUnavailable && <p className="checkout-note" role="status">Pembayaran dalam talian tidak tersedia buat masa ini. COD masih boleh dipilih.</p>}
                   </section>
                   <div className="order-summary">
-                    <div><span>Subtotal ({itemCount} item)</span><strong>{formatPrice(subtotal)}</strong></div>
-                    <div><span>Penghantaran</span><strong>{formatPrice(deliveryFee)}</strong></div>
-                    <div className="order-total"><span>Jumlah</span><strong>{formatPrice(subtotal + deliveryFee)}</strong></div>
+                    <div><span>Subtotal ({itemCount} item)</span><strong>{formatPrice(subtotalCents)}</strong></div>
+                    <div><span>Penghantaran</span><strong>{formatPrice(deliveryFeeCents)}</strong></div>
+                    <div className="order-total"><span>Jumlah</span><strong>{formatPrice(totalCents)}</strong></div>
                   </div>
                   {checkoutError && <p className="login-error" role="alert">{checkoutError}</p>}
                   <button className="checkout-button" type="submit" disabled={!checkoutAvailable || !selectedMethodCode || isOrderBusy || Boolean(pendingOrderId)}>

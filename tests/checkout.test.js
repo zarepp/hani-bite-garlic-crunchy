@@ -13,18 +13,20 @@ const customer = {
   address: '123 Test Street',
 };
 
-test('calculates the total from the catalog, not client prices', () => {
-  const result = calculateOrder([{ id: 'ori', quantity: 2, priceCents: 1 }]);
-  assert.equal(result.subtotalCents, 2400);
-  assert.equal(result.deliveryFeeCents, 800);
-  assert.equal(result.totalCents, 3200);
+const pricing = { prices: { ori: 1500, cheese: 1200, 'salted-egg': 1200 }, deliveryFeeCents: 600 };
+
+test('calculates the total from database pricing, not client prices', () => {
+  const result = calculateOrder([{ id: 'ori', quantity: 2, priceCents: 1 }], pricing);
+  assert.equal(result.subtotalCents, 3000);
+  assert.equal(result.deliveryFeeCents, 600);
+  assert.equal(result.totalCents, 3600);
 });
 
 test('rejects invalid quantities, duplicate items, and incomplete delivery details', () => {
-  assert.throws(() => calculateOrder([{ id: 'ori', quantity: 51 }]));
-  assert.throws(() => calculateOrder([{ id: 'ori', quantity: 1 }, { id: 'ori', quantity: 1 }]));
-  assert.throws(() => validateOrder({ customer: { ...customer, email: 'invalid' }, items: [{ id: 'ori', quantity: 1 }] }));
-  assert.throws(() => validateOrder({ customer, items: [] }));
+  assert.throws(() => calculateOrder([{ id: 'ori', quantity: 51 }], pricing), /invalid_items/);
+  assert.throws(() => calculateOrder([{ id: 'ori', quantity: 1 }, { id: 'ori', quantity: 1 }], pricing), /invalid_items/);
+  assert.throws(() => validateOrder({ customer: { ...customer, email: 'invalid' }, items: [{ id: 'ori', quantity: 1 }] }, pricing), /invalid_customer/);
+  assert.throws(() => validateOrder({ customer, items: [] }, pricing), /invalid_items/);
 });
 
 test('accepts only valid order references for payment status', () => {

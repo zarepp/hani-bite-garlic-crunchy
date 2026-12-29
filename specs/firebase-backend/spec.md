@@ -20,7 +20,7 @@ Create orders with server-calculated prices, redirect customers to Billplz, and 
 ## Acceptance criteria
 
 1. `GET /api/checkout` checks the payment configuration, public host, and required database tables before enabling checkout. It does not prove that Billplz credentials or callback delivery work.
-2. `POST /api/checkout` accepts requests only from the configured public HTTPS origin, validates customer details and cart quantities, and calculates totals from the server catalog. It stores the order and item rows in one transaction before requesting a Billplz bill.
+2. `POST /api/checkout` accepts requests only from the configured public HTTPS origin, validates customer details and cart quantities, and calculates totals from database prices and delivery fee. It stores the order and item rows in one transaction before requesting a Billplz bill.
 3. An order starts as `creating`. Once a valid Billplz bill is saved, it becomes `pending` and the browser redirects to the hosted URL. An uncertain bill-creation or storage outcome remains `creating` for operator reconciliation; `creation_failed` is retained for existing records.
 4. `POST /api/billplz/callback` accepts form-encoded callbacks only after validating their X-Signature, bill ID, collection, amount, and paid fields. A paid callback must also have a matching paid amount. The callback must match an existing order's Billplz bill, collection, and total.
 5. A valid paid callback sets `orders.payment_status` to `succeeded`. An unpaid callback with `transaction_status=failed` sets it to `failed`; another unpaid callback leaves the status unchanged. Repeated callbacks cannot downgrade `succeeded`.

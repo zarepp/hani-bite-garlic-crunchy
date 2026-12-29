@@ -115,6 +115,7 @@ test('notifies only the operator after a validated successful payment', async ()
       items: [{ id: 'ori', quantity: 1, priceCents: 1 }],
       methodCode: 'fpx',
       gatewayCode: 'MB2U0227',
+      totalCents: 2000,
     };
     process.env.BILLPLZ_COLLECTION_ID = 'unavailable-collection';
     gatewayUnavailable = true;
@@ -162,6 +163,7 @@ test('notifies only the operator after a validated successful payment', async ()
         items: [{ id: 'cheese', quantity: 1 }],
         methodCode: 'fpx',
         gatewayCode: 'MB2U0227',
+        totalCents: 2000,
       }));
       assert.equal(failed.status, 503);
     } finally {
@@ -342,6 +344,20 @@ test('notifies only the operator after a validated successful payment', async ()
       assert.equal((await sql`SELECT count(*)::int AS count FROM order_items WHERE order_id = ${requestId}`)[0].count, 1);
       assert.equal((await sql`SELECT count(*)::int AS count FROM email_jobs WHERE order_id = ${requestId}`)[0].count, 0);
       assert.equal((await sql`SELECT count(*)::int AS count FROM orders WHERE id = ${'12345678-1234-4123-8123-123456789abd'}`)[0].count, 0);
+
+      await sql`UPDATE product_prices SET price_cents = 1500 WHERE product_id = 'ori'`;
+      await sql`UPDATE shop_settings SET delivery_fee_cents = 600`;
+      const newRequestId = '12345678-1234-4123-8123-123456789abe';
+      const newInput = { ...codInput, requestId: newRequestId, items: [{ id: 'ori', quantity: 2 }] };
+      const stale = await checkout.POST(request({ ...newInput, totalCents: 3200 }));
+      assert.equal(stale.status, 409);
+      assert.equal((await stale.json()).error, 'price_changed');
+      assert.equal((await checkout.POST(request({ ...newInput, totalCents: 3600 }))).status, 200);
+      assert.deepEqual([...await sql`SELECT subtotal_cents, delivery_fee_cents, total_cents FROM orders WHERE id = ${newRequestId}`],
+        [{ subtotal_cents: 3000, delivery_fee_cents: 600, total_cents: 3600 }]);
+      // Retrying an order placed before the price change succeeds and keeps its original amount.
+      assert.equal((await checkout.POST(request({ ...codInput, totalCents: 2100 }))).status, 200);
+      assert.equal((await sql`SELECT total_cents FROM orders WHERE id = ${requestId}`)[0].total_cents, 2000);
     } finally {
       console.error = oldError;
       process.env.BILLPLZ_COLLECTION_ID = 'local-test-collection';

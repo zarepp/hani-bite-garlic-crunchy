@@ -1,6 +1,24 @@
 DO $schema$
 BEGIN
 
+-- Prices are in sen. The seed rows never overwrite prices edited later.
+CREATE TABLE IF NOT EXISTS product_prices (
+  product_id text PRIMARY KEY,
+  price_cents integer NOT NULL CHECK (price_cents > 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO product_prices (product_id, price_cents)
+VALUES ('ori', 1200), ('cheese', 1200), ('salted-egg', 1200)
+ON CONFLICT (product_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS shop_settings (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  delivery_fee_cents integer NOT NULL CHECK (delivery_fee_cents >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO shop_settings (delivery_fee_cents) VALUES (800)
+ON CONFLICT (id) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS orders (
   id uuid PRIMARY KEY,
   customer_name text NOT NULL,

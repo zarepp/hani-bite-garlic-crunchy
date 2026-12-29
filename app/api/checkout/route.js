@@ -3,6 +3,7 @@ import { getDatabase } from '../../../lib/db.js';
 import { billplzMobile, cashOnDeliveryMethod, isValidOrderId, validateOrder } from '../../../lib/order.js';
 import { getPaymentConfig, matchesPublicHost } from '../../../lib/payment-config.js';
 import { getPaymentMethods } from '../../../lib/billplz-gateways.js';
+import { getPricing } from '../../../lib/pricing.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,7 @@ export async function GET(request) {
     await sql`SELECT orders.id, orders.payment_status, orders.payment_method, orders.billplz_bill_id, order_items.order_id, email_jobs.id
       FROM orders LEFT JOIN order_items ON order_items.order_id = orders.id
       LEFT JOIN email_jobs ON email_jobs.order_id = orders.id LIMIT 0`;
+    await getPricing(sql);
     let methods;
     let onlineUnavailable = false;
     try {
@@ -57,7 +59,16 @@ export async function POST(request) {
     return Response.json({ error: 'invalid_origin' }, { status: 403 });
   }
 
+  let pricing;
+  try {
+    pricing = await getPricing(sql);
+  } catch (error) {
+    console.error('Pricing unavailable:', error.code || error.message);
+    return unavailable();
+  }
+
   let order;
+  let expectedTotalCents;
   let methodCode;
   let gatewayCode;
   let requestId;
@@ -66,7 +77,9 @@ export async function POST(request) {
     const text = await request.text();
     if (text.length > 8192) throw new Error('invalid_order');
     const data = JSON.parse(text);
-    order = validateOrder(data);
+    order = validateOrder(data, pricing);
+    expectedTotalCents = data.totalCents;
+    if (!Number.isInteger(expectedTotalCents)) throw new Error('invalid_order');
     methodCode = data.methodCode;
     gatewayCode = data.gatewayCode;
     requestId = data.requestId;
@@ -78,6 +91,10 @@ export async function POST(request) {
     }
   } catch {
     return Response.json({ error: 'invalid_order' }, { status: 400 });
+  }
+
+  if (expectedTotalCents !== order.totalCents) {
+    return Response.json({ error: 'price_changed' }, { status: 409 });
   }
 
   const isCashOnDelivery = methodCode === cashOnDeliveryMethod;
@@ -111,14 +128,14 @@ export async function POST(request) {
       `;
       if (!inserted) {
         if (!isCashOnDelivery) throw new Error('order_id_conflict');
+        // Compare what the customer chose, not prices, which may have changed since the first attempt.
         const [existing] = await transaction`
-          SELECT id FROM orders WHERE id = ${orderId} AND payment_method = 'cash_on_delivery'
+          SELECT items FROM orders WHERE id = ${orderId} AND payment_method = 'cash_on_delivery'
             AND customer_name = ${order.customer.name} AND customer_email = ${order.customer.email}
             AND customer_phone = ${order.customer.phone} AND delivery_address = ${order.customer.address}
-            AND items = ${transaction.json(order.items)} AND subtotal_cents = ${order.subtotalCents}
-            AND delivery_fee_cents = ${order.deliveryFeeCents} AND total_cents = ${order.totalCents}
         `;
-        return Boolean(existing);
+        const selection = (items) => items.map((item) => `${item.id}:${item.quantity}`).sort().join();
+        return Boolean(existing) && selection(existing.items) === selection(order.items);
       }
       for (const item of order.items) {
         await transaction`
