@@ -26,6 +26,8 @@ const flavors = products.map((product) => ({
 
 // Hides the "Log masuk" buttons until account features are finished.
 const isLoginEnabled = false;
+// Hides cash on delivery from the payment methods; the server still accepts it.
+const isCodEnabled = false;
 const codMethod = { code: cashOnDeliveryMethod, name: 'Tunai semasa penghantaran (COD)', active: true, gateways: [] };
 const priceFormat = new Intl.NumberFormat('ms-MY', {
   style: 'currency',
@@ -129,7 +131,7 @@ export default function Storefront({ pricing }) {
   const fpxMethod = paymentMethods.find((method) => method.code === 'fpx');
   const checkoutMethods = [
     { code: 'fpx', name: 'FPX', active: fpxMethod?.active ?? false, gateways: fpxMethod?.gateways ?? [] },
-    codMethod,
+    ...(isCodEnabled ? [codMethod] : []),
   ];
   const isCashOnDelivery = selectedMethodCode === cashOnDeliveryMethod;
 

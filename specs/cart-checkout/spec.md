@@ -14,6 +14,7 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 - Product and cart behavior live in `src/Storefront.jsx`.
 - Firebase is used only for authentication; orders are stored in PostgreSQL.
 - Guests and signed-in visitors can both check out.
+- COD is hidden from the payment methods by `isCodEnabled = false` in `src/Storefront.jsx`. This is UI-only: the checkout API still accepts COD orders.
 - Checkout requires valid server configuration, a reachable database with the current schema, and a storefront opened from the configured public origin. Online payment also requires an enabled method and matching active Billplz gateway; COD remains available when gateway retrieval fails.
 
 ## Acceptance criteria
