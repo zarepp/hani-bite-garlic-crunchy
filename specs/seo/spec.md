@@ -2,38 +2,68 @@
 
 ## Status
 
-Partially implemented. The Next.js layout declares Malay, a title, and a theme color. The additional metadata, canonical URL, social preview metadata, robots file, and sitemap below remain proposed.
+Not implemented beyond the basics. `app/layout.jsx` declares `lang="ms"`, the title "Garlic Crunch yang Sedap" and a theme color. There is no meta description, canonical URL, Open Graph or Twitter metadata, `robots.txt`, sitemap, or structured data. Items marked **Needs input** wait on details from the business owner.
 
 ## Goal
 
-Make the Hani Bite storefront discoverable and shareable with accurate search metadata, crawlable product content, and URLs that work on its Vercel deployment.
+Make the Hani Bite storefront discoverable and shareable in Malay search results, with accurate metadata, crawlable product content, good page performance, and URLs that work on the Vercel production origin.
+
+## Current state (from the code)
+
+- One public page (`/`) with a single `h1` ("Garlic Crunch Sedap"), an about section and three flavor articles. Flavor images have descriptive `alt` text; the cart thumbnails use empty `alt`, which is correct for decorative duplicates.
+- The page is server-rendered (`force-dynamic`, with prices read from the database on each request), so content is crawlable, but it is never cached.
+- Product images are plain `<img>` elements without declared dimensions or lazy loading.
+- `/payment/result` and `/api/*` are not meant to appear in search results.
+- The Content Security Policy in `next.config.mjs` allows inline scripts, so JSON-LD works without further header changes.
 
 ## Scope and constraints
 
-- The site is a Next.js storefront whose primary content is in Malay.
-- The application targets the domain root; the production HTTPS origin is not yet specified here.
-- Metadata and structured data must describe only information visible and supported by the storefront. Do not invent reviews, availability, discounts, or business details.
+- The primary language is Malay. Do not add other languages unless decided below.
+- Metadata and structured data may only describe information visible on the storefront. Do not invent reviews, ratings, stock status, discounts, certifications, health claims or business details.
+- Business identity details come from the [compliance spec](../compliance/spec.md) and must not be duplicated or guessed here.
 
 ## Acceptance criteria
 
-1. The document language remains correctly declared as Malay, and the page has one descriptive title that includes the Hani Bite brand and product category.
-2. The page has a concise Malay meta description that accurately describes the visible garlic crunch products and storefront.
-3. The production page has a canonical URL using the chosen deployed HTTPS origin and root path. It must not point to localhost, a preview URL, or the repository source URL.
-4. Open Graph and Twitter metadata provide an accurate title, description, canonical page URL, and an absolute social-preview image URL. The preview image resolves in the production deployment and depicts the actual product or brand.
-5. Search crawlers can access the public storefront. A production `robots.txt` does not block the page, and a sitemap lists the canonical storefront URL without development or preview URLs.
-6. The page's meaningful storefront content, including its main heading and flavor names/descriptions, is present in the production-rendered page for crawlers. If client-side rendering alone does not meet the crawlability check, add prerendering or another suitable rendering approach.
-7. Headings are semantically ordered, the page has a single primary `h1`, product images have useful alternative text, and links have descriptive accessible names.
-8. If structured data is added, its product names, descriptions, and MYR prices match visible content. It does not claim unsupported stock status, ratings, reviews, or checkout capabilities.
-9. SEO metadata and crawl files resolve correctly after `npm run build` and when deployed to the Vercel production origin.
+### 1. Metadata
+1. One descriptive Malay title including the Hani Bite brand and the product category (for example "Hani Bite | Garlic Crunch Rangup"), under about 60 characters.
+2. A Malay meta description of about 150-160 characters that accurately describes the visible products.
+3. `metadataBase` and a canonical URL use the production HTTPS origin and root path, never localhost or a preview URL. The origin comes from one configuration value (reuse `BILLPLZ_PUBLIC_BASE_URL` or add a dedicated `NEXT_PUBLIC_SITE_URL`) and is documented in `.env.example` and the README.
+4. Open Graph (`og:title`, `og:description`, `og:url`, `og:type`, `og:locale` = `ms_MY`, `og:image`) and Twitter card metadata are present. The preview image is an absolute URL at about 1200x630, shows the actual product or brand, and resolves in production.
+
+### 2. Crawl control
+5. `app/robots.js` allows the storefront and disallows `/api/` and `/payment/`, and points to the sitemap.
+6. `app/sitemap.js` lists only the canonical storefront URL (add pages such as the policies from the compliance spec once they exist).
+7. `/payment/result` sends `noindex` (metadata `robots: { index: false }`) so payment pages never appear in search.
+
+### 3. Content and structure
+8. Headings stay semantically ordered with a single `h1`. The `h1` and flavor names are in the server-rendered HTML (verify with `curl` on the built output).
+9. Flavor descriptions are specific (taste, texture, pack size once known) and unique per flavor, instead of repeating generic wording. **Needs input:** net weight, ingredients and approved wording, which also satisfy the food-labelling item in the compliance spec.
+10. Links have descriptive accessible names, and anchor text such as "Pilih perisa sekarang" is kept specific.
+
+### 4. Structured data (JSON-LD)
+11. Add `Organization`/`Store` markup only with real, visible details (name, URL, logo, contact). **Needs input:** the business details from the compliance spec.
+12. Add `Product` markup per flavor with name, description, image and an `Offer` whose price and `MYR` currency match the visible database price. Do not include ratings, reviews, or availability that the site cannot support. Omit the markup if pricing is unavailable.
+13. The markup validates in Google's Rich Results Test and the Schema.org validator.
+
+### 5. Performance (Core Web Vitals)
+14. Replace plain `<img>` with `next/image` (or set explicit `width`/`height`, `loading="lazy"` below the fold and `priority` for the hero/logo) to prevent layout shift and cut payload. Serve modern formats (WebP/AVIF) and size hero images for mobile.
+15. Evaluate caching the home page (for example `revalidate` of a few minutes, refreshed when prices change) instead of `force-dynamic`, so Vercel can serve it from the edge. Checkout must still validate prices on the server, as today.
+16. Target on mobile: LCP under 2.5 s, CLS under 0.1, INP under 200 ms in Lighthouse or PageSpeed Insights, and a Lighthouse SEO score of 100.
+
+### 6. Verification and monitoring
+17. After `npm run build` and on the production origin: the title, description, canonical, Open Graph tags, `robots.txt` and `sitemap.xml` resolve correctly, and the social preview renders in a link-preview debugger.
+18. Register the production origin in Google Search Console and submit the sitemap. **Needs input:** owner account for verification.
 
 ## Decisions needed before implementation
 
-- Confirm the preferred Malay page title and search description.
-- Select the approved social-preview image and confirm its public production URL.
-- Decide whether product structured data is appropriate for the demo storefront and which catalog details are authoritative.
-- Identify any target search terms or additional languages beyond the current Malay page.
+- Preferred Malay title and description wording.
+- Social-preview image and its final public URL.
+- Production domain (the `*.vercel.app` URL or a custom domain). Moving domains later changes the canonical, sitemap and Open Graph URLs.
+- Target search terms (for example "garlic crunch", "keropok bawang putih") and whether English is wanted.
+- Whether `Product` structured data is appropriate and which catalog details are authoritative.
+- Pack size, ingredients and unique flavor copy.
 
 ## Out of scope
 
-- Paid search campaigns, external directory listings, or backlink acquisition.
-- Claims about product certifications, health benefits, customer reviews, or stock unless independently verified and shown on the site.
+- Paid search campaigns, directory listings, backlink acquisition, and Google Business Profile management.
+- Claims about certifications, health benefits, customer reviews or stock unless independently verified and shown on the site.
