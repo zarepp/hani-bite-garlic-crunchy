@@ -41,7 +41,7 @@ Make the Hani Bite storefront discoverable and shareable in Malay search results
 10. Links have descriptive accessible names, and anchor text such as "Pilih perisa sekarang" is kept specific.
 
 ### 4. Structured data (JSON-LD)
-11. Add `Organization`/`Store` markup only with real, visible details (name, URL, logo, contact). **Needs input:** the business details from the compliance spec.
+11. Add `Organization`/`Store` markup only with real, visible details (name Hydroponik Kuantan, URL, logo, telephone +6011-1164 8102) and `sameAs` links to the Facebook, Threads and TikTok profiles listed in the [compliance spec](../compliance/spec.md). **Needs input:** business address and email.
 12. Add `Product` markup per flavor with name, description, image and an `Offer` whose price and `MYR` currency match the visible database price. Do not include ratings, reviews, or availability that the site cannot support. Omit the markup if pricing is unavailable.
 13. The markup validates in Google's Rich Results Test and the Schema.org validator.
 
