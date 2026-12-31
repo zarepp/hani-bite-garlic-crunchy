@@ -577,6 +577,7 @@ export default function Storefront({ pricing }) {
         <div className="footer-content">
           <p>&copy; 2027 Hydroponik Kuantan (SSM 201803359993 / CA0282688-T). Hak cipta terpelihara.</p>
           <p>Telefon: <a href="tel:+601111648102">+6011-1164 8102</a></p>
+          <p><a href="/polisi-bayaran-balik.pdf" target="_blank" rel="noopener noreferrer">Polisi Pemulangan &amp; Bayaran Balik (PDF)</a></p>
           <p>
             Ikuti kami:{' '}
             <a href="https://www.facebook.com/profile.php?id=61596780983855" target="_blank" rel="noopener noreferrer">Facebook</a>

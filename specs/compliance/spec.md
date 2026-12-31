@@ -28,7 +28,7 @@ Meet the minimum disclosure and consent requirements for selling food online in 
 
 1. **Seller details (name, SSM and phone done in the footer; Needs input: address and email, and showing them at checkout):** show the registered business name, SSM registration number, business address, phone number and email in the footer and on the checkout.
 2. **Terms and conditions (Needs input):** publish Terma & Syarat covering ordering, pricing, payment methods and delivery.
-3. **Refund, return and cancellation policy (Needs input):** publish a policy that checkout links to.
+3. **Refund, return and cancellation policy (draft done; owner review needed):** `public/polisi-bayaran-balik.pdf` (Malay and English) is linked from the footer. The terms (24-hour claim window, 7-14 working day refunds, no change-of-mind returns for food) are drafted defaults to confirm. Still to do: link it from checkout and add the contact email and address once known.
 4. **Privacy notice (Needs input):** publish a PDPA notice, in Malay and English, covering the data collected (name, email, phone, address, sign-in identity), its purpose, disclosure to third parties (Billplz, Firebase, the email provider), retention, access and correction rights, and a contact for requests.
 5. **Consent at checkout:** add a required checkbox linking to the terms, refund policy and privacy notice. The server rejects an order submitted without it.
 6. **Delivery information (Needs input):** state the delivery area, estimated delivery time and delivery fee before payment.
