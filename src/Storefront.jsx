@@ -575,7 +575,7 @@ export default function Storefront({ pricing }) {
 
       <footer className="footer">
         <div className="footer-content">
-          <p>&copy; 2026 Hydroponik Kuantan (SSM 201803359993 / CA0282688-T). Hak cipta terpelihara.</p>
+          <p>&copy; 2027 Hydroponik Kuantan (SSM 201803359993 / CA0282688-T). Hak cipta terpelihara.</p>
           <p>Telefon: <a href="tel:+601111648102">+6011-1164 8102</a></p>
           <p>
             Ikuti kami:{' '}
