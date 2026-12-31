@@ -2,7 +2,7 @@
 
 ## Status
 
-Not implemented. A review of the storefront found that required seller, policy, privacy and product disclosures are missing. This is a to-do list, not legal advice; confirm the requirements with a qualified adviser. Items marked **Needs input** wait on details from the business owner; do not invent them and do not ship placeholders to production.
+Partly implemented: the footer shows the business name, SSM number, phone and the Facebook, Threads and TikTok links. The rest is outstanding. A review of the storefront found that required seller, policy, privacy and product disclosures are missing. This is a to-do list, not legal advice; confirm the requirements with a qualified adviser. Items marked **Needs input** wait on details from the business owner; do not invent them and do not ship placeholders to production.
 
 ## Goal
 
@@ -26,14 +26,14 @@ Meet the minimum disclosure and consent requirements for selling food online in 
 
 ## To do
 
-1. **Seller details (name, SSM and phone provided; Needs input: address and email):** show the registered business name, SSM registration number, business address, phone number and email in the footer and on the checkout.
+1. **Seller details (name, SSM and phone done in the footer; Needs input: address and email, and showing them at checkout):** show the registered business name, SSM registration number, business address, phone number and email in the footer and on the checkout.
 2. **Terms and conditions (Needs input):** publish Terma & Syarat covering ordering, pricing, payment methods and delivery.
 3. **Refund, return and cancellation policy (Needs input):** publish a policy that checkout links to.
 4. **Privacy notice (Needs input):** publish a PDPA notice, in Malay and English, covering the data collected (name, email, phone, address, sign-in identity), its purpose, disclosure to third parties (Billplz, Firebase, the email provider), retention, access and correction rights, and a contact for requests.
 5. **Consent at checkout:** add a required checkbox linking to the terms, refund policy and privacy notice. The server rejects an order submitted without it.
 6. **Delivery information (Needs input):** state the delivery area, estimated delivery time and delivery fee before payment.
 7. **Food labelling (Needs input):** for each flavor, show ingredients, allergens, net weight, best-before or expiry information, and the producer's name and address.
-8. **Social links (provided):** replace the placeholder `#` footer links with the Facebook, Threads and TikTok profiles above, and remove the Instagram and Twitter links. Open them with `rel="noopener noreferrer"` and strip tracking parameters from the URLs.
+8. **Social links (done):** replace the placeholder `#` footer links with the Facebook, Threads and TikTok profiles above, and remove the Instagram and Twitter links. Open them with `rel="noopener noreferrer"` and strip tracking parameters from the URLs.
 9. **Business licences (outside the code, Needs input):** confirm SSM registration, food premises registration or approval, food-handler training, and SST registration if turnover requires it. Record the confirmation here.
 
 ## Acceptance criteria

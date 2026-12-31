@@ -575,10 +575,15 @@ export default function Storefront({ pricing }) {
 
       <footer className="footer">
         <div className="footer-content">
-          <p>&copy; 2026 HANI BITE CRUNCHY. Hak cipta terpelihara.</p>
+          <p>&copy; 2026 Hydroponik Kuantan (SSM 201803359993 / CA0282688-T). Hak cipta terpelihara.</p>
+          <p>Telefon: <a href="tel:+601111648102">+6011-1164 8102</a></p>
           <p>
-            Follow us on: <a href="#">Facebook</a> | <a href="#">Instagram</a> |{' '}
-            <a href="#">Twitter</a>
+            Ikuti kami:{' '}
+            <a href="https://www.facebook.com/profile.php?id=61596780983855" target="_blank" rel="noopener noreferrer">Facebook</a>
+            {' | '}
+            <a href="https://www.threads.com/@hanibitecrunchyseries" target="_blank" rel="noopener noreferrer">Threads</a>
+            {' | '}
+            <a href="https://www.tiktok.com/@hanibitecrunchyseries" target="_blank" rel="noopener noreferrer">TikTok</a>
           </p>
         </div>
       </footer>
