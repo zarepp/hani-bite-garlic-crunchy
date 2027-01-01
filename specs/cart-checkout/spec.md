@@ -10,7 +10,7 @@ Let a customer select garlic crunch flavors, enter delivery information, and pay
 
 ## Scope and constraints
 
-- Ori, Cheese, and Salted Egg unit prices and the flat delivery fee for non-empty carts are read from the database (`product_prices` and `shop_settings`, in sen). The initial values are MYR 12 per jar and MYR 8 delivery.
+- Ori, Cheese, and Salted Egg unit prices and the flat delivery fee for non-empty carts are read from the database (`product_prices` and `shop_settings`, in sen). The initial values are MYR 12 per jar and MYR 8 delivery. The combo product (`combo`, one jar of each flavor) is MYR 55 with an MYR 50 promotional price and free delivery; any order containing a `free_delivery` product has a zero delivery fee. See the [promotions spec](../promotions/spec.md).
 - Product and cart behavior live in `src/Storefront.jsx`.
 - Firebase is used only for authentication; orders are stored in PostgreSQL.
 - Guests and signed-in visitors can both check out.

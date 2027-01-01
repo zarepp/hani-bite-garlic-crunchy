@@ -304,6 +304,16 @@ section {
     font-weight: 700;
 }
 
+.ingredient-price-was {
+    color: #777;
+    font-size: 0.9rem;
+    font-weight: 400;
+}
+
+.ingredient-combo {
+    grid-column: 1 / -1;
+}
+
 .add-to-cart {
     display: inline-flex;
     align-items: center;

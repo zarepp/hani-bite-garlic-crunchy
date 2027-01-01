@@ -140,3 +140,18 @@ test('accepts a documented callback and rejects altered values', () => {
   assert.equal(signature.verifyBillplzSignature(callback, digest, 'S-s7b4yWpp9h7rrkNM1i3Z_g'), true);
   assert.equal(signature.verifyBillplzSignature({ ...callback, amount: '101' }, digest, 'S-s7b4yWpp9h7rrkNM1i3Z_g'), false);
 });
+
+test('applies the promotional price and waives delivery for a free-delivery product', () => {
+  const promoPricing = { prices: { ori: 1200, cheese: 1200, 'salted-egg': 1200, combo: 5000 }, deliveryFeeCents: 800, freeDelivery: ['combo'] };
+  const combo = calculateOrder([{ id: 'combo', quantity: 1 }], promoPricing);
+  assert.equal(combo.deliveryFeeCents, 0);
+  assert.equal(combo.totalCents, 5000);
+  const mixed = calculateOrder([{ id: 'ori', quantity: 1 }, { id: 'combo', quantity: 2 }], promoPricing);
+  assert.equal(mixed.deliveryFeeCents, 0);
+  assert.equal(mixed.totalCents, 11200);
+  assert.equal(calculateOrder([{ id: 'ori', quantity: 1 }], promoPricing).deliveryFeeCents, 800);
+});
+
+test('rejects a product that has no price row yet', () => {
+  assert.throws(() => calculateOrder([{ id: 'combo', quantity: 1 }], pricing), /invalid_items/);
+});

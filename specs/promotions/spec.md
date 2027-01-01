@@ -2,7 +2,7 @@
 
 ## Status
 
-Not implemented. Prices are a single `price_cents` per product in `product_prices`, and the delivery fee is a flat `delivery_fee_cents` in `shop_settings` (`lib/pricing.js`, `db/schema.sql`). Items marked **Needs input** wait on details from the business owner; do not guess them.
+Partly implemented for the first promotion: a **Combo Semua Perisa** product (one jar of each flavor) at RM55 with an RM50 promotional price and free delivery. The schema has `promo_price_cents`, optional `promo_starts_at`/`promo_ends_at` and a per-product `free_delivery` flag on `product_prices`; `getPricing` returns the active and regular prices and the free-delivery product ids, and `calculateOrder` applies them. The storefront shows the struck-through regular price and "Percuma" delivery. Not yet done: order snapshots of the regular price and waived fee, a threshold-based waiver, and the threshold hint. Originally, prices were a single `price_cents` per product in `product_prices`, and the delivery fee is a flat `delivery_fee_cents` in `shop_settings` (`lib/pricing.js`, `db/schema.sql`). Items marked **Needs input** wait on details from the business owner; do not guess them.
 
 ## Goal
 
@@ -37,7 +37,7 @@ Let the shop run time-limited promotional prices on selected products and waive 
 
 ## Decisions needed before implementation
 
-- **Needs input:** which products are on promotion, the promo price for each, and the start and end dates.
+- **Needs input:** the combo's promotion dates (none are set, so the RM50 price is currently open-ended), a dedicated combo image (it uses the logo for now), and the product copy. Note that RM55 regular / RM50 promo is above the RM36 price of three separate jars.
 - **Needs input:** the free-delivery rule: minimum order value (RM) or minimum number of jars, whether it applies to all orders or only during a promotion period, and any region limits.
 - Whether a promotion can combine with the free-delivery waiver (the default here is yes) and whether the threshold is measured before or after the promotional discount (the default here is after).
 - How the owner will manage promotions: direct database edits, or a future admin page (out of scope here).

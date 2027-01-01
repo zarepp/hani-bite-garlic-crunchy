@@ -18,6 +18,7 @@ const productDetails = {
   ori: { image: oriImage, description: 'Rasa klasik bawang putih yang ringkas dan memuaskan.' },
   cheese: { image: cheeseImage, description: 'Rasa keju yang lemak bertemu rangup bawang putih.' },
   'salted-egg': { image: saltedEggImage, description: 'Masin berlemak dengan rasa telur masin yang menyerlah.' },
+  combo: { image: logoImage, description: 'Satu balang setiap perisa: Ori, Cheese dan Salted Egg. Penghantaran percuma.' },
 };
 const flavors = products.map((product) => ({
   ...product,
@@ -126,7 +127,7 @@ export default function Storefront({ pricing }) {
     .map((flavor) => ({ ...flavor, priceCents: pricing?.prices[flavor.id], quantity: quantities[flavor.id] }));
   const itemCount = cartItems.reduce((total, item) => total + item.quantity, 0);
   const subtotalCents = cartItems.reduce((total, item) => total + item.priceCents * item.quantity, 0);
-  const deliveryFeeCents = pricing?.deliveryFeeCents;
+  const deliveryFeeCents = cartItems.some((item) => pricing?.freeDelivery?.includes(item.id)) ? 0 : pricing?.deliveryFeeCents;
   const totalCents = subtotalCents + deliveryFeeCents;
   const fpxMethod = paymentMethods.find((method) => method.code === 'fpx');
   const checkoutMethods = [
@@ -543,8 +544,8 @@ export default function Storefront({ pricing }) {
                 <p>Tiga perisa, satu cara untuk menikmati rangup bawang putih.</p>
               </header>
               <div className="ingredients-list">
-                {flavors.map((flavor) => (
-                  <article className="ingredient" key={flavor.id}>
+                {flavors.filter((flavor) => !pricing || Number.isInteger(pricing.prices[flavor.id])).map((flavor) => (
+                  <article className={`ingredient${flavor.id === 'combo' ? ' ingredient-combo' : ''}`} key={flavor.id}>
                     <div className="ingredient-media">
                       <img src={flavor.image.src} alt={`Balang Hani Bite perisa ${flavor.name}`} />
                     </div>
@@ -552,7 +553,12 @@ export default function Storefront({ pricing }) {
                       <h3>{flavor.name}</h3>
                       <p>{flavor.description}</p>
                       <div className="ingredient-actions">
-                        <span className="ingredient-price">{formatPrice(pricing?.prices[flavor.id])}</span>
+                        <span className="ingredient-price">
+                          {pricing?.regularPrices?.[flavor.id] > pricing?.prices[flavor.id] && (
+                            <s className="ingredient-price-was">{formatPrice(pricing.regularPrices[flavor.id])}</s>
+                          )}{' '}
+                          {formatPrice(pricing?.prices[flavor.id])}
+                        </span>
                         <button className="add-to-cart" type="button" onClick={() => addToCart(flavor.id)}>
                           <Plus size={16} aria-hidden="true" />
                           <span>Tambah ke troli</span>
@@ -777,7 +783,7 @@ export default function Storefront({ pricing }) {
                   </section>
                   <div className="order-summary">
                     <div><span>Subtotal ({itemCount} item)</span><strong>{formatPrice(subtotalCents)}</strong></div>
-                    <div><span>Penghantaran</span><strong>{formatPrice(deliveryFeeCents)}</strong></div>
+                    <div><span>Penghantaran</span><strong>{deliveryFeeCents === 0 ? 'Percuma' : formatPrice(deliveryFeeCents)}</strong></div>
                     <div className="order-total"><span>Jumlah</span><strong>{formatPrice(totalCents)}</strong></div>
                   </div>
                   {checkoutError && <p className="login-error" role="alert">{checkoutError}</p>}

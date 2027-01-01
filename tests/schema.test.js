@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { getPricing } from '../lib/pricing.js';
 
 test('upgrades existing order snapshots and enforces the order-item relationship', async () => {
   const database = new PGlite();
@@ -64,6 +65,29 @@ test('upgrades existing order snapshots and enforces the order-item relationship
     `));
     await database.query('DELETE FROM orders WHERE id = $1', [orderId]);
     assert.equal((await database.query('SELECT * FROM order_items')).rows.length, 0);
+  } finally {
+    await database.close();
+  }
+});
+
+test('seeds the combo and only applies its promotion inside the promotion window', async () => {
+  const database = new PGlite();
+  await database.waitReady;
+  const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
+  const sql = async (strings) => (await database.query(strings.join(''))).rows;
+  try {
+    await database.query(schema);
+    await database.query(schema);
+    let pricing = await getPricing(sql);
+    assert.equal(pricing.prices.combo, 5000);
+    assert.equal(pricing.regularPrices.combo, 5500);
+    assert.deepEqual(pricing.freeDelivery, ['combo']);
+    assert.equal(pricing.prices.ori, 1200);
+
+    await database.exec("UPDATE product_prices SET promo_ends_at = now() - interval '1 day' WHERE product_id = 'combo'");
+    pricing = await getPricing(sql);
+    assert.equal(pricing.prices.combo, 5500);
+    await assert.rejects(database.exec("UPDATE product_prices SET promo_price_cents = 5500 WHERE product_id = 'combo'"));
   } finally {
     await database.close();
   }
