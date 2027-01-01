@@ -35,6 +35,12 @@ Let the shop run time-limited promotional prices on selected products and waive 
 8. **Tests:** cover active, expired and not-yet-started promotions; the waiver at, below and above the threshold; a promotion ending between page load and submission; and backfilled legacy orders.
 9. **Docs:** update `specs/cart-checkout/spec.md` (pricing and totals), the README setup notes, and the schema upgrade notes.
 
+## Future planning: flash-sale popup
+
+- Consider a dismissible storefront popup to highlight an active flash-sale promotion.
+- The popup must use the same server-provided promotion details as product pricing, and must not advertise a promotion outside its active window.
+- **Needs input before implementation:** when and how often the popup appears, whether dismissal is remembered, its call to action, and approved copy and design.
+
 ## Decisions needed before implementation
 
 - **Needs input:** the combo's promotion dates (none are set, so the RM50 price is currently open-ended), the final product copy (the combo uses `src/assets/images/combo.jpg`). Note that RM55 regular / RM50 promo is above the RM36 price of three separate jars.
