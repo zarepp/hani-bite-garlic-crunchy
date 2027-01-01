@@ -37,7 +37,7 @@ Let the shop run time-limited promotional prices on selected products and waive 
 
 ## Decisions needed before implementation
 
-- **Needs input:** the combo's promotion dates (none are set, so the RM50 price is currently open-ended), a dedicated combo image (it uses the logo for now), and the product copy. Note that RM55 regular / RM50 promo is above the RM36 price of three separate jars.
+- **Needs input:** the combo's promotion dates (none are set, so the RM50 price is currently open-ended), the final product copy (the combo uses `src/assets/images/combo.jpg`). Note that RM55 regular / RM50 promo is above the RM36 price of three separate jars.
 - **Needs input:** the free-delivery rule: minimum order value (RM) or minimum number of jars, whether it applies to all orders or only during a promotion period, and any region limits.
 - Whether a promotion can combine with the free-delivery waiver (the default here is yes) and whether the threshold is measured before or after the promotional discount (the default here is after).
 - How the owner will manage promotions: direct database edits, or a future admin page (out of scope here).

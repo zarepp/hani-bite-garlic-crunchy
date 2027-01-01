@@ -12,13 +12,14 @@ import { cashOnDeliveryMethod, isValidOrderId } from '../lib/order';
 import oriImage from './assets/images/cheese.png';
 import cheeseImage from './assets/images/tomato.png';
 import saltedEggImage from './assets/images/basil.png';
+import comboImage from './assets/images/combo.jpg';
 import logoImage from './assets/images/logo_hires.png';
 
 const productDetails = {
   ori: { image: oriImage, description: 'Rasa klasik bawang putih yang ringkas dan memuaskan.' },
   cheese: { image: cheeseImage, description: 'Rasa keju yang lemak bertemu rangup bawang putih.' },
   'salted-egg': { image: saltedEggImage, description: 'Masin berlemak dengan rasa telur masin yang menyerlah.' },
-  combo: { image: logoImage, description: 'Satu balang setiap perisa: Ori, Cheese dan Salted Egg. Penghantaran percuma.' },
+  combo: { image: comboImage, description: 'Satu balang setiap perisa: Ori, Cheese dan Salted Egg. Penghantaran percuma.' },
 };
 const flavors = products.map((product) => ({
   ...product,
@@ -577,7 +578,7 @@ export default function Storefront({ pricing }) {
                 {flavors.filter((flavor) => !pricing || Number.isInteger(pricing.prices[flavor.id])).map((flavor) => (
                   <article className="ingredient" key={flavor.id}>
                     <div className="ingredient-media">
-                      <img src={flavor.image.src} alt={`Balang Hani Bite perisa ${flavor.name}`} />
+                      <img src={flavor.image.src} alt={flavor.id === 'combo' ? 'Combo tiga balang Hani Bite: Salted Egg, Ori dan Cheese' : `Balang Hani Bite perisa ${flavor.name}`} />
                     </div>
                     <div className="ingredient-copy">
                       <h3>{flavor.name}</h3>
