@@ -36,7 +36,7 @@ For local authentication testing, run the Firebase Authentication emulator on po
 
 ## Billplz checkout
 
-1. Provision a PostgreSQL database accessible from Vercel and apply [`db/schema.sql`](db/schema.sql), for example with `psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f db/schema.sql`. The file is one PostgreSQL `DO` statement for SQL editors that limit statements per execution; it still performs multiple database operations and does not avoid usage quotas. Use a database connection with TLS as recommended by your provider. For an existing installation, pause checkout while applying the script and deploying the updated app; the script backfills order items from existing order snapshots.
+1. Provision a PostgreSQL database accessible from Vercel and apply the SQL files in [`db/migrations/`](db/migrations/README.md) in numeric order, for example with `for f in db/migrations/*.sql; do psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f "$f"; done`. Each file is one PostgreSQL `DO` statement for SQL editors that limit statements per execution; each still performs multiple database operations and does not avoid usage quotas. Use a database connection with TLS as recommended by your provider. For an existing installation, pause checkout while applying the script and deploying the updated app; the migrations backfill order items from existing order snapshots.
 2. Set `DATABASE_URL`, `BILLPLZ_SECRET_KEY`, `BILLPLZ_X_SIGNATURE_KEY`, and `BILLPLZ_COLLECTION_ID` in `.env.local` and in Vercel's server environment variables. Do not use the `NEXT_PUBLIC_` prefix for these values. Enable X-Signature callbacks in your Billplz account.
 3. Set `BILLPLZ_PUBLIC_BASE_URL` to the exact public HTTPS origin of the app, without a path. Set `BILLPLZ_API_BASE_URL` to `https://www.billplz-sandbox.com/api/v3` for sandbox; production requires the production URL and production credentials.
 4. For local testing, expose the Next.js server through an HTTPS tunnel, set `BILLPLZ_PUBLIC_BASE_URL` to the tunnel origin, restart the server, and **open the storefront through that same origin**. Next.js permits this configured host for development connections. Billplz must be able to reach `/api/billplz/callback`. Restart or redeploy after changing environment variables.
@@ -56,7 +56,7 @@ UPDATE product_prices SET price_cents = 1500, updated_at = now() WHERE product_i
 UPDATE shop_settings SET delivery_fee_cents = 1000, updated_at = now();
 ```
 
-Re-running `db/schema.sql` keeps edited values. Product names, images, and descriptions remain in the code. Apply the schema before deploying, otherwise prices show as unavailable and checkout is disabled. Past orders keep the amounts they were placed with.
+Re-running the migration files keeps edited values. Product names, images, and descriptions remain in the code. Apply the schema before deploying, otherwise prices show as unavailable and checkout is disabled. Past orders keep the amounts they were placed with.
 
 ## Operator order emails
 

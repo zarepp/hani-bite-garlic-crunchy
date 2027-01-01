@@ -17,7 +17,9 @@ import * as emailCron from '../app/api/cron/email/route.js';
 test('notifies only the operator after a validated successful payment', async () => {
   const database = new PGlite();
   await database.waitReady;
-  await database.exec(await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8'));
+  for (const file of ['001_initial_schema', '002_combo_promotions']) {
+    await database.exec(await readFile(new URL(`../db/migrations/${file}.sql`, import.meta.url), 'utf8'));
+  }
   const server = createServer(database);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const databaseUrl = `postgres://postgres@127.0.0.1:${server.address().port}/postgres`;

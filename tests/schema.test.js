@@ -7,7 +7,7 @@ import { getPricing } from '../lib/pricing.js';
 test('upgrades existing order snapshots and enforces the order-item relationship', async () => {
   const database = new PGlite();
   await database.waitReady;
-  const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
+  const schema = await readFile(new URL('../db/migrations/001_initial_schema.sql', import.meta.url), 'utf8');
   const oldOrdersTable = schema.slice(
     schema.indexOf('CREATE TABLE IF NOT EXISTS orders'),
     schema.indexOf('CREATE TABLE IF NOT EXISTS order_items'),
@@ -73,11 +73,11 @@ test('upgrades existing order snapshots and enforces the order-item relationship
 test('seeds the combo and only applies its promotion inside the promotion window', async () => {
   const database = new PGlite();
   await database.waitReady;
-  const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
+  const schema = [await readFile(new URL('../db/migrations/001_initial_schema.sql', import.meta.url), 'utf8'),
+    await readFile(new URL('../db/migrations/002_combo_promotions.sql', import.meta.url), 'utf8')];
   const sql = async (strings) => (await database.query(strings.join(''))).rows;
   try {
-    await database.query(schema);
-    await database.query(schema);
+    for (const migration of [...schema, ...schema]) await database.query(migration);
     let pricing = await getPricing(sql);
     assert.equal(pricing.prices.combo, 5000);
     assert.equal(pricing.regularPrices.combo, 5500);

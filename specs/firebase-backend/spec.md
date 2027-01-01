@@ -14,7 +14,7 @@ Create orders with server-calculated prices, redirect customers to Billplz, and 
 
 - The storefront and API routes run on Next.js and are intended for Vercel. Firebase Authentication is optional for checkout and does not create PostgreSQL user profiles or associate orders with Firebase accounts.
 - PostgreSQL `orders` stores customer and delivery details, an item snapshot, totals in MYR cents, Billplz identifiers, timestamps, and `payment_status`. Each order has related `order_items` rows with product name, quantity, unit price, and line total snapshots. `order_items.order_id` references `orders.id` and cascades on deletion.
-- [`db/schema.sql`](../../db/schema.sql) creates the tables and relationship and backfills item rows from existing order snapshots. Apply it while checkout is paused when upgrading an existing installation.
+- The numbered SQL files in [`db/migrations/`](../../db/migrations/README.md) create the tables and relationship and backfills item rows from existing order snapshots. Apply them in order while checkout is paused when upgrading an existing installation.
 - The database status values are `creating`, `pending`, `succeeded`, `failed`, and `creation_failed`. They represent payment processing, not a separate fulfillment or shipping lifecycle.
 
 ## Acceptance criteria
