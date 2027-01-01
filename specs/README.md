@@ -8,3 +8,4 @@ Each feature has its own directory and a `spec.md` describing its scope and acce
 - [Email sendout](email-sendout/spec.md): operator notifications for paid orders with a durable queue.
 - [SEO optimization](seo/spec.md): current metadata and proposed discoverability requirements for the Vercel deployment.
 - [Malaysian e-commerce compliance](compliance/spec.md): to-do list of seller, policy, privacy, consent and food-labelling requirements.
+- [Promotions](promotions/spec.md): promotional product prices and free-delivery waiver.
