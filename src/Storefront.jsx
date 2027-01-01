@@ -551,7 +551,7 @@ export default function Storefront({ pricing }) {
         </section>
         <section className="about">
           <div className="content">
-            <h2>Tentang Garlic Crunch Kami</h2>
+            <h2>Tentang Hani Bite Crunchy Garlic</h2>
             <p>
               Garlic crunch kami dihasilkan daripada bahan-bahan terbaik, diinspirasikan
               daripada resipi tradisional. Setiap gigitan rangup, keemasan dan penuh dengan
