@@ -546,7 +546,7 @@ export default function Storefront({ pricing }) {
         <section className="hero" id="top">
           <div className="hero-content">
             <h1>Garlic Crunch Sedap</h1>
-            <p>Sekali ngap, tak leh stop!</p>
+            <p>Sekali ngap, tak boleh berhenti</p>
           </div>
         </section>
         <section className="about">
