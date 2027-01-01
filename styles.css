@@ -240,13 +240,24 @@ section {
     line-height: 1.6;
 }
 
+.ingredients-carousel {
+    position: relative;
+}
+
 .ingredients-list {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
     gap: 18px;
+    overflow-x: auto;
+    padding: 4px 2px 12px;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
 }
 
 .ingredient {
+    flex: 0 0 calc((100% - 36px) / 3);
+    scroll-snap-align: start;
     overflow: hidden;
     padding: 12px;
     border: 1px solid rgba(32, 54, 44, 0.1);
@@ -310,8 +321,35 @@ section {
     font-weight: 400;
 }
 
-.ingredient-combo {
-    grid-column: 1 / -1;
+.carousel-button {
+    position: absolute;
+    top: 38%;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #20362c;
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.carousel-button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.carousel-button-prev {
+    left: -12px;
+}
+
+.carousel-button-next {
+    right: -12px;
 }
 
 .add-to-cart {
@@ -1396,25 +1434,19 @@ section {
     }
 
     .ingredients-list {
-        grid-template-columns: minmax(0, 1fr);
         gap: 12px;
     }
 
     .ingredient {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        align-items: center;
-        padding: 8px;
+        flex-basis: 72%;
     }
 
-    .ingredient-media {
-        height: 100%;
-        min-height: 140px;
-        aspect-ratio: auto;
+    .carousel-button-prev {
+        left: -6px;
     }
 
-    .ingredient-copy {
-        padding: 12px 8px;
+    .carousel-button-next {
+        right: -6px;
     }
 
     .about .content, .cta-content {

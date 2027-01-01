@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { GoogleAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { ArrowRight, Check, ChevronDown, LogIn, Minus, Plus, ShoppingBag, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, LogIn, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import { getFirebaseAuth, isFirebaseConfigured } from './firebase-auth';
 import PaymentSuccess from './PaymentSuccess';
 import { useRouter } from 'next/navigation';
@@ -122,9 +122,33 @@ export default function Storefront({ pricing }) {
   const [restoredForm, setRestoredForm] = useState(null);
   const authRef = useRef(null);
   const orderBusyRef = useRef(false);
+  const carouselRef = useRef(null);
+  const [carouselEdges, setCarouselEdges] = useState({ start: true, end: false });
   const cartItems = flavors
     .filter((flavor) => quantities[flavor.id] > 0)
     .map((flavor) => ({ ...flavor, priceCents: pricing?.prices[flavor.id], quantity: quantities[flavor.id] }));
+  function updateCarouselEdges() {
+    const list = carouselRef.current;
+    if (!list) return;
+    setCarouselEdges({
+      start: list.scrollLeft <= 4,
+      end: list.scrollLeft + list.clientWidth >= list.scrollWidth - 4,
+    });
+  }
+
+  function scrollCarousel(direction) {
+    const list = carouselRef.current;
+    const card = list?.querySelector('.ingredient');
+    if (!card) return;
+    list.scrollBy({ left: direction * (card.offsetWidth + 18), behavior: 'smooth' });
+  }
+
+  useEffect(() => {
+    updateCarouselEdges();
+    window.addEventListener('resize', updateCarouselEdges);
+    return () => window.removeEventListener('resize', updateCarouselEdges);
+  }, [pricing]);
+
   const itemCount = cartItems.reduce((total, item) => total + item.quantity, 0);
   const subtotalCents = cartItems.reduce((total, item) => total + item.priceCents * item.quantity, 0);
   const deliveryFeeCents = cartItems.some((item) => pricing?.freeDelivery?.includes(item.id)) ? 0 : pricing?.deliveryFeeCents;
@@ -543,9 +567,15 @@ export default function Storefront({ pricing }) {
                 <h2 id="ingredients-title">Cari rangup kegemaran anda.</h2>
                 <p>Tiga perisa, satu cara untuk menikmati rangup bawang putih.</p>
               </header>
-              <div className="ingredients-list">
+              <div className="ingredients-carousel">
+              <button type="button" className="carousel-button carousel-button-prev" aria-label="Produk sebelumnya"
+                onClick={() => scrollCarousel(-1)} disabled={carouselEdges.start}>
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+              <div className="ingredients-list" ref={carouselRef} onScroll={updateCarouselEdges}
+                role="region" aria-label="Senarai produk" tabIndex={0}>
                 {flavors.filter((flavor) => !pricing || Number.isInteger(pricing.prices[flavor.id])).map((flavor) => (
-                  <article className={`ingredient${flavor.id === 'combo' ? ' ingredient-combo' : ''}`} key={flavor.id}>
+                  <article className="ingredient" key={flavor.id}>
                     <div className="ingredient-media">
                       <img src={flavor.image.src} alt={`Balang Hani Bite perisa ${flavor.name}`} />
                     </div>
@@ -567,6 +597,11 @@ export default function Storefront({ pricing }) {
                     </div>
                   </article>
                 ))}
+              </div>
+              <button type="button" className="carousel-button carousel-button-next" aria-label="Produk seterusnya"
+                onClick={() => scrollCarousel(1)} disabled={carouselEdges.end}>
+                <ChevronRight size={20} aria-hidden="true" />
+              </button>
               </div>
             </div>
           </section>
